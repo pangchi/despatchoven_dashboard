@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [2.2.0] - 2026-11-26
+
+### Changed
+- **Profiles page reads every profile from the oven when it opens**: the profile selected on the oven (or the
+  first one, or `?n=`) opens straight away while the rest load, with progress and a "read at" time. The list shows
+  segment count and run time per profile; switching is instant from the cache; ↻ re-reads all; saves, deletes
+  and restores refresh only the affected profiles.
+- Revert returns to the latest copy read from the oven.
+
+### Added
+- Before overwriting an existing profile, the editor re-reads it and asks if it was changed on the controller
+  since it was loaded (protects keypad edits).
+
 ## [2.1.0] - 2026-11-26
 
 ### Changed

@@ -304,3 +304,9 @@ header.topbar .tag { white-space: nowrap; }
   header.topbar #conn { font-size: 0; padding: 6px; line-height: 0; }
   header.topbar #conn::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 }
+
+.plist .pname { display: flex; flex-direction: column; min-width: 0; }
+.plist .meta { font-size: 11px; color: var(--muted); }
+.plist li.on .meta { color: inherit; opacity: .75; }
+.plist .meta.err { color: var(--bad); }
+.readstatus { margin: 4px 0 0; }

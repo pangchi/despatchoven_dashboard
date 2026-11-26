@@ -9,8 +9,9 @@
 {% with active='profiles', status='' %}{% include "_header.html" %}{% endwith %}
 <main class="profiles">
   <aside class="card plist">
-    <div class="card-hdr"><h2>Profiles in controller</h2><button class="btn small" id="reload" title="Read again from the controller">↻</button></div>
+    <div class="card-hdr"><h2>Profiles in controller</h2><button class="btn small" id="reload" title="Read every profile again from the oven">↻</button></div>
     <div class="memory" id="memory"></div>
+    <p class="muted small readstatus" id="readstatus">Reading from the oven…</p>
     <ul id="dir"><li class="muted">Reading from the controller…</li></ul>
     <div class="side-actions">
       <button class="btn primary" id="new">+ New profile</button>

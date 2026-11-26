@@ -83,6 +83,10 @@ Do this once, with the oven empty and cold, before relying on the app:
 
 **Profiles** (header link) reads the profile memory over Modbus: up to 64 profiles sharing 255 segments.
 
+**On opening the page,** every profile is read from the oven. The profile currently selected on the oven opens straight away (or the first one, or `?n=<number>`) while the rest load; the list shows *Reading 3 of 8…* and then *Read from the oven at HH:MM*. Each profile in the list shows its segment count and run time, and switching between them is instant. **↻** reads everything again (a profile with unsaved edits stays as it is until you Revert). Saving, deleting and restoring update just the affected profiles.
+
+**Changed on the keypad?** Before saving over an existing profile, the editor re-reads it from the oven. If it changed since it was loaded, you're asked before it's overwritten; otherwise ↻ shows the controller's version.
+
 **What you can do:**
 - **Profile settings:** name (max 8 characters), cycles (1–9999 or infinite), start (immediately / after a delay / at a day & time), action after a power failure (control off / restart / hold last setpoint / continue), and action when aborted.
 - **Segments:** Ramp (time), Ramp (rate, units/hour), Step, Dwell, Hold (operator or time of day), Loop (back to an earlier segment, N times), Join (run another profile next), End, and Repeat-then-end. Ramps and dwells can have **auto-hold** (above / below / band ± value). Every segment has **events 1–5**. Segments can be moved, inserted and deleted.

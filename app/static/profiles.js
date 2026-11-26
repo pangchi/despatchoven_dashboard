@@ -63,15 +63,33 @@ function applyPermissions() {
 }
 
 // ---------------------------------------------------------------- directory
-async function loadDir(selectNumber) {
+const cache = {};          // profile number -> profile as read from the oven, or {error}
+let readAt = null, reading = false;
+
+function metaText(n) {
+  const c = cache[n];
+  if (!c) return "…";
+  if (c.error) return "⚠ not read – click to retry";
+  return `${c.segments.length} seg · ${fmtDur(simulate(c, 25).total)}`;
+}
+function updateMeta(n) {
+  const m = document.querySelector(`#dir li[data-n="${n}"] .meta`);
+  if (m) { m.textContent = metaText(n); m.classList.toggle("err", !!(cache[n] && cache[n].error)); }
+}
+function readStatus(text) { $("readstatus").textContent = text; }
+
+async function loadDir() {
   try { dir = await call("/api/v1/profiles"); }
-  catch (e) { $("dir").replaceChildren(el("li", { className: "err", textContent: e.message })); applyPermissions(); return; }
+  catch (e) { $("dir").replaceChildren(el("li", { className: "err", textContent: e.message })); applyPermissions(); return false; }
   const used = dir.max_segments - dir.free_segments;
   $("memory").replaceChildren(
     el("div", { className: "bar" }, el("i", { style: `width:${Math.round(used / dir.max_segments * 100)}%` })),
     el("span", { className: "muted small", textContent: `${used} of ${dir.max_segments} segments used · ${dir.profiles.length} of 64 profiles` }));
+  const inDir = new Set(dir.profiles.map((p) => p.number));
+  Object.keys(cache).forEach((n) => { if (!inDir.has(+n)) delete cache[n]; });     // deleted elsewhere
   $("dir").replaceChildren(...(dir.profiles.length ? dir.profiles.map((p) => {
-    const li = el("li", { tabIndex: 0 }, el("b", { textContent: "#" + p.number }), el("span", { textContent: p.name }));
+    const li = el("li", { tabIndex: 0 }, el("b", { textContent: "#" + p.number }),
+      el("span", { className: "pname" }, el("span", { textContent: p.name }), el("span", { className: "meta", textContent: metaText(p.number) })));
     if (dir.selected === p.number) li.append(el("span", { className: "tag", textContent: "selected" }));
     li.dataset.n = p.number;
     li.onclick = () => openProfile(p.number);
@@ -80,23 +98,70 @@ async function loadDir(selectNumber) {
   }) : [el("li", { className: "muted", textContent: "No profiles in the controller yet." })]));
   markActive();
   applyPermissions();
-  if (selectNumber != null) openProfile(selectNumber);
+  return true;
 }
+
+/* Read the given profiles from the oven into the cache, one after another (first = first read).
+   onFirst(n) runs as soon as the first one has been read, so it can be shown while the rest load. */
+async function readProfiles(nums, onFirst) {
+  reading = true;
+  $("reload").disabled = true;
+  for (let i = 0; i < nums.length; i++) {
+    const n = nums[i];
+    readStatus(`Reading ${i + 1} of ${nums.length} from the oven…`);
+    try { cache[n] = await call("/api/v1/profiles/" + n); }
+    catch (e) { cache[n] = { error: e.message }; }
+    updateMeta(n);
+    if (i === 0 && onFirst) onFirst(n);
+  }
+  reading = false;
+  $("reload").disabled = false;
+  readAt = new Date();
+  const failed = nums.filter((n) => cache[n] && cache[n].error).length;
+  readStatus(`Read from the oven at ${readAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` +
+    (failed ? ` · ${failed} could not be read` : ""));
+}
+
+/* First visit: list, then read every profile; open ?n=, else the profile selected on the oven, else the first. */
+async function init() {
+  if (!(await loadDir())) return;
+  const nums = dir.profiles.map((p) => p.number);
+  if (!nums.length) { readStatus(""); return; }
+  const want = new URLSearchParams(location.search).get("n");
+  const first = [want != null ? +want : null, dir.selected, nums[0]].find((n) => n != null && nums.includes(n));
+  const order = [first, ...nums.filter((n) => n !== first)];
+  await readProfiles(order, (n) => { if (!cur) openProfile(n); });
+}
+
+/* ↻: read everything again; re-open the current profile with the fresh copy unless it has unsaved changes. */
+async function reloadAll() {
+  if (reading) return;
+  Object.keys(cache).forEach((k) => delete cache[k]);
+  if (!(await loadDir())) return;
+  const nums = dir.profiles.map((p) => p.number);
+  const keep = cur && !isNew ? cur.number : null;
+  const order = keep != null && nums.includes(keep) ? [keep, ...nums.filter((n) => n !== keep)] : nums;
+  await readProfiles(order, (n) => { if (n === keep && !isDirty()) openProfile(n, true); });
+  if (!nums.length) readStatus("");
+}
+
 function markActive() {
   document.querySelectorAll("#dir li").forEach((li) => li.classList.toggle("on", cur && !isNew && +li.dataset.n === cur.number));
 }
 
 // ---------------------------------------------------------------- open / new
 function confirmLeave() { return !isDirty() || confirm("Discard unsaved changes to this profile?"); }
-async function openProfile(n) {
-  if (!confirmLeave()) return;
-  msg("Reading profile #" + n + "…", "");
-  try {
-    const p = await call("/api/v1/profiles/" + n);
-    cur = p; orig = JSON.stringify(strip(p)); isNew = false;
-    render(); msg("", "");
-    if (p.events_known === false) msg("This controller does not report segment events – events are shown as off.", "err");
-  } catch (e) { msg(e.message, "err"); }
+async function openProfile(n, quiet) {
+  if (!quiet && !confirmLeave()) return;
+  let p = cache[n];
+  if (!p || p.error) {                       // not read yet (or failed): read it now
+    msg("Reading profile #" + n + " from the oven…", "");
+    try { p = cache[n] = await call("/api/v1/profiles/" + n); updateMeta(n); }
+    catch (e) { cache[n] = { error: e.message }; updateMeta(n); msg(e.message, "err"); return; }
+  }
+  cur = JSON.parse(JSON.stringify(p)); orig = JSON.stringify(strip(p)); isNew = false;
+  render(); msg("", "");
+  if (p.events_known === false) msg("This controller does not report segment events – events are shown as off.", "err");
 }
 function newProfile(base) {
   if (!confirmLeave()) return;
@@ -318,12 +383,22 @@ $("editor").onsubmit = async (e) => {
   if ($("save").dataset.invalid && !confirm("The profile has problems (listed above). The controller will refuse it. Send anyway?")) return;
   const target = cur.number;
   const exists = dir.profiles.some((p) => p.number === target);
+  if (exists && !isNew) {
+    // someone may have changed it on the keypad since it was read: compare with the oven before overwriting
+    try {
+      const now = await call("/api/v1/profiles/" + target);
+      if (JSON.stringify(strip(now)) !== orig &&
+          !confirm(`Profile #${target} was changed on the controller since it was read (${readAt ? readAt.toLocaleTimeString() : "earlier"}).\n\nOverwrite those changes with this version?`)) {
+        cache[target] = now; updateMeta(target); msg("Not saved. ↻ shows the controller's current version.", "err"); return;
+      }
+    } catch (e) { /* the save itself will report controller problems */ }
+  }
   if (!confirm(`${exists ? "Replace" : "Create"} profile #${target} “${cur.name}” in the controller?` +
     (exists ? "\n\nThe current version is backed up first." : ""))) return;
   $("save").disabled = true; msg("Writing to the controller…", "");
   try {
     const r = await call("/api/v1/profiles/" + target, "PUT", { profile: strip(cur), reason: isNew ? "create" : "edit" });
-    cur = r.profile; orig = JSON.stringify(strip(cur)); isNew = false;
+    cache[target] = r.profile; cur = JSON.parse(JSON.stringify(r.profile)); orig = JSON.stringify(strip(cur)); isNew = false;
     await loadDir(); render();
     msg(`Saved #${target}` + (r.verified ? " and verified by reading it back ✓" : " – read-back did NOT match, please check") +
       (r.backup ? ` · previous version in backup #${r.backup}` : "") + (r.warnings.length ? " · " + r.warnings.join("; ") : ""), r.verified ? "ok" : "err");
@@ -336,12 +411,13 @@ $("editor").onsubmit = async (e) => {
 $("revert").onclick = () => {
   if (isNew) { if (confirm("Discard this new profile?")) { cur = null; $("editor").hidden = true; $("empty").hidden = false; } return; }
   if (isDirty() && !confirm("Discard your changes?")) return;
-  cur = { number: cur.number, ...JSON.parse(orig) }; render(); msg("", "");
+  openProfile(cur.number, true);            // the latest copy read from the oven
 };
 $("del").onclick = async () => {
   if (!confirm(`Delete profile #${cur.number} “${cur.name}” from the controller?\n\nA backup is kept and it can be restored.`)) return;
   try {
     const r = await call("/api/v1/profiles/" + cur.number, "DELETE");
+    delete cache[cur.number];
     cur = null; orig = null; $("editor").hidden = true; $("empty").hidden = false;
     await loadDir(); msg("", ""); alert(`Deleted. Backup #${r.backup} holds a copy (Backups → Restore).`);
   } catch (e) { msg(e.message, "err"); }
@@ -366,7 +442,7 @@ $("run").onclick = async () => {
 };
 $("addseg").onclick = () => { const segs = cur.segments; segs.splice(Math.max(0, segs.length - 1), 0, blank("dwell")); changed(); renderSegs(); };
 $("new").onclick = () => newProfile();
-$("reload").onclick = () => loadDir();
+$("reload").onclick = () => reloadAll();
 window.addEventListener("beforeunload", (e) => { if (isDirty()) e.preventDefault(); });
 
 // ---------------------------------------------------------------- restore & backups
@@ -400,6 +476,7 @@ $("dorestore").onclick = async () => {
     $("restoreresult").replaceChildren(...r.results.map((x) => el("p", { className: x.ok ? "ok" : "err",
       textContent: `#${x.number} ${x.name}: ${x.ok ? (x.verified ? "written and verified ✓" : "written, NOT verified") : "failed – " + x.error}` })));
     await loadDir();
+    await readProfiles(r.results.filter((x) => x.ok).map((x) => x.number));
   } catch (e) { $("restoreresult").replaceChildren(el("p", { className: "err", textContent: e.message })); }
   applyPermissions();
 };
@@ -421,4 +498,4 @@ $("showbackups").onclick = async () => {
 };
 $("closebackups").onclick = () => { $("backupbox").hidden = true; (cur ? $("editor") : $("empty")).hidden = false; };
 
-loadDir(new URLSearchParams(location.search).get("n"));
+init();
