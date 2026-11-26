@@ -280,3 +280,12 @@ status(); setInterval(status, 3000);
     $("pw_btn").disabled = false;
   };
 })();
+
+// phones show the controller status as a coloured dot: keep the text available to screen readers
+(function labelConn() {
+  const c = document.getElementById("conn");
+  if (!c) return;
+  const sync = () => c.setAttribute("aria-label", c.textContent);
+  new MutationObserver(sync).observe(c, { childList: true, characterData: true, subtree: true });
+  sync();
+})();

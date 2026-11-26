@@ -28,6 +28,12 @@ def run_page(run_id):
     return render_template("run.html", run_id=run_id)
 
 
+@bp.get("/profiles")
+@login_required
+def profiles_page():
+    return render_template("profiles.html", cfg=current_app.extensions["p3"].cfg)
+
+
 @bp.get("/events")
 @login_required
 def events_page():

@@ -18,10 +18,17 @@ Protocol 3 ──RS-485 (term. 19/20/21)── USB-RS485 adapter ── Raspberr
 - **Adaptive logging**: every `LOG_INTERVAL_ACTIVE` s (default 5) while a process runs, every `LOG_INTERVAL_IDLE` s (default 60) when idle, plus an immediate row on any state change (mode, run status, segment, relays, alarms, high-limit trip, sensor break).
 - **Disk auto-purge**: when the filesystem passes `PURGE_THRESHOLD_PCT` (80 %), the oldest days are dropped until usage is at `PURGE_TARGET_PCT` (75 %). Optional `RETENTION_DAYS`.
 - **Event log** page: alarms, high-limit trips, sensor breaks and front-panel changes detected from the controller, plus every remote command, run, settings change, sign-in and system event. Each has a category and severity, and the page has filters, search, live updates and CSV export.
+- **Profile editor**: read, create, edit, copy, delete, back up and restore the controller's ramp/soak profiles, with a setpoint preview. Writing is off until you switch it on, every change is backed up first and read back to verify, and nothing can be written while a profile runs.
 - **Run log**: every profile, manual and timer run is recorded with its start, end, result (completed / aborted / stopped …), profile number, lot label, notes and summary stats. It has its own chart, with profile segments and holds marked, plus a CSV export.
 - **Settings page** in the dashboard: serial/Modbus connection with *Test connection* and *Auto-detect baud / parity*, database with *Test database*, sampling, purge and control limits. Saved to `.env` and applied live, with no restart.
 - Starts even when the database is unreachable, so you can fix it from Settings; it reconnects every 30 s on its own.
 - `SERIAL_PORT=SIMULATOR` runs a simulated oven for development without hardware.
+
+## Navigation
+
+Every page shares one header with tabs: **Dashboard · Profiles · Runs · Events · Settings**. The current section is underlined, and a run's detail page counts as *Runs* (with a "← All runs" link). The controller and database status, version, user and Sign out sit on the right. For passwordless local users, the Settings tab shows 🔒 because it needs the password.
+
+On phones the tabs move to their own row, which scrolls sideways if needed, and the controller status shrinks to a coloured dot (green online, red offline).
 
 ## Version
 
@@ -48,13 +55,55 @@ curl -s http://<pi>:8000/api/v1/health      # {"ok":true,...,"version":"1.4.1"}
 2. **Firmware** – Modbus needs Protocol 3 firmware **2.3 or later** (Main Menu → Product Information → Firmware Information).
 3. **Comms settings** – Main Menu → Configuration Menu (unlock code 0010) → Comms: set **Modbus address**, **data rate** and **parity**. Defaults are address 1, 19200 baud, no parity. Match these in `.env`.
 
-## Register map – verify before production
+## Register map
 
-Addresses are in `app/registers.py`, taken from Despatch's *Protocol 3 Modbus Communications* manual (E-106, PN 320813), which the owner's manual (E-105) refers to but does not include. Analog values use the **integer + 1 decimal** format (base address + 0x4000). The source text has some duplicated / ambiguous entries (relay status, alarm block order, timer vs. segment remaining time), so:
+Addresses are in `app/registers.py`. Since 2.0.0 every address has been checked against Despatch's *Modbus User's Programming Manual for Protocol 3* (**E-106 V2, 7/2012**). Analog values use the **integer + 1 decimal** format (base address + 0x4000). If an address differs on your firmware, change it in `app/registers.py` only.
 
-- Run `python -m app.tools test-connection` and compare each value with the controller display.
-- Try control writes with the oven empty and cold first.
-- If an address differs on your firmware, change it in `app/registers.py` only.
+**Fixed in 2.0.0:** alarm status registers 2–5 were mapped to the wrong alarm blocks. The correct mapping is alarm 1 = 6148, alarm 2 = 6164, alarm 3 = 6180, alarm 4 = 6196, alarm 5 = 6212. Before 2.0.0, alarm 2 showed as alarm 5, alarm 3 as alarm 2, alarm 4 as alarm 3, and alarm 5 as alarm 4.
+
+E-106 is inconsistent in a few places. The app handles each case and flags it in the **first-test checklist** below:
+- The high-limit status register 9007 is described both as bits (0 open, 1 low, 2 high) and as a 0/1 alarm status.
+- Segment numbering (0- or 1-based) is not stated; the app detects it.
+- The read-segment reply length is given as 11 and 12 registers; the app tries 12, then 11.
+- The units of the profile *start delay* and *recovery time* are not stated; the app assumes seconds.
+
+## First test on the real oven (checklist)
+
+Do this once, with the oven empty and cold, before relying on the app:
+
+1. **Readings:** run `venv/bin/python -m app.tools test-connection` (service stopped) and compare PV, setpoint and mode with the controller display.
+2. **Alarms:** trigger or look up an active alarm and check the dashboard shows the **same alarm number**. This confirms the 2.0.0 alarm fix.
+3. **High limit:** with the high limit not tripped, the dashboard must not show *HIGH LIMIT TRIPPED*. If it does, or a real trip shows as *high-limit thermocouple open*, register 9007 needs adjusting.
+4. **Profile list:** open **Profiles**. The names must match the keypad's profile list. The app numbers profiles **0–63** (the same numbers as the run-profile register). Note whether the keypad shows them as 1–64.
+5. **Profile contents:** open a profile and compare each segment with the keypad (Profile Setup → Edit a Profile Segment). The service log shows `profile segment numbering starts at 0/1`. If a warning says events can't be read, this firmware returns the short segment reply.
+6. **Start delay / recovery time:** on the keypad, give a profile a start delay of 1 h. The editor should then show `01:00:00`. If it shows `00:00:01` or similar, the unit is not seconds; tell me and I'll adjust it.
+7. **First write:** click **Back up all** and keep the file. Turn on **Settings → Profile writing**, create a small test profile at a **free** number, check it on the keypad, run it once with the oven empty, then delete it.
+
+## Profile editor
+
+**Profiles** (header link) reads the profile memory over Modbus: up to 64 profiles sharing 255 segments.
+
+**What you can do:**
+- **Profile settings:** name (max 8 characters), cycles (1–9999 or infinite), start (immediately / after a delay / at a day & time), action after a power failure (control off / restart / hold last setpoint / continue), and action when aborted.
+- **Segments:** Ramp (time), Ramp (rate, units/hour), Step, Dwell, Hold (operator or time of day), Loop (back to an earlier segment, N times), Join (run another profile next), End, and Repeat-then-end. Ramps and dwells can have **auto-hold** (above / below / band ± value). Every segment has **events 1–5**. Segments can be moved, inserted and deleted.
+- **Live checks** (on the server): setpoint within the controller's limits and the app's setpoint clamp, segment times up to 99:59:59, ramp rate 0.001–9999.9, loops only back to earlier segments and not crossing, Join only to an existing profile (not itself), the last segment must be End, enough free segment memory, and name characters.
+- **Preview:** setpoint over time from 25 °C, with segments shaded, loops expanded and the total time.
+- **Other actions:** Copy to another number, Download one profile as JSON, Run this profile, Delete.
+
+**Writing is protected:**
+- **Off by default:** turn on **Settings → Control & safety → Profile writing** (`PROFILE_WRITE_ENABLED`). Until then, Profiles is view-and-back-up only.
+- **Password only:** writes need a password sign-in. API keys and passwordless local users can only read.
+- **Never while running:** writes are refused while a profile is running, held or delayed.
+- **Backed up first:** every change is saved in the database (`profile_backups`, newest 500 kept).
+- **How a save works:** the profile is deleted and rewritten (a rewrite on the controller would otherwise keep the old segments), then **read back and compared**. If writing fails part-way, the previous version is written back automatically.
+- **Audit:** every save, delete, backup and restore is in the Event log (*Control*).
+
+**Backups and restore:**
+- **Back up all** reads every profile and downloads one JSON file, also kept as a backup.
+- **Backups** lists the automatic backups, with Download and Restore buttons.
+- **Restore from file…** loads a backup or a single-profile file, shows which numbers would be replaced, and writes the ticked profiles.
+
+How it talks to the controller: E-106 section 2.9. Command messages (CP/WP/EP/WS/IS/ES/DP/DS/SR/RP/RS/PN/PS) go to register 8198 with Modbus function 23, which the app sends itself on the same serial port. Read commands are retried on errors; commands that change the controller are never re-sent automatically, because a repeated "add segment" would add the segment twice. Reading a typical profile takes well under a second at 19200 baud.
 
 ## Quick setup (`setup.sh`)
 
@@ -146,6 +195,9 @@ Open `http://<pi>:8000/`. Use a stable port name such as `/dev/serial/by-id/usb-
 > Run with **one** gunicorn worker (`-w 1 --threads 4`, as in the unit file). Multiple workers would each start a poller and fight over the serial port.
 
 ### Development (no hardware)
+
+Either set `SERIAL_PORT=SIMULATOR`, or run the **virtual RS-485 controller** to exercise the real serial code (including profile editing):
+`python3 tools/virtual_controller.py . /tmp/ttyP3 19200 N 1`, then point `SERIAL_PORT` at it (`sudo ln -s /tmp/ttyP3 /dev/ttyP3` if you set it from the Settings page).
 
 ```bash
 ./setup.sh --simulator --dev
@@ -300,7 +352,7 @@ Open **Settings** (top right of the dashboard, or `http://<pi>:8000/settings`). 
 | Sampling & logging | Live poll, active/idle log rates, active-above-PV threshold, hold-off | |
 | Storage & purge | Purge start/stop %, retention days, check interval, disk to watch | |
 | Login security | Lock on/off, attempts before lock, first and longest lock, forget-after hours, **no password from** (networks), **without password allow** (control/view), extra host names, behind a reverse proxy | List of current locks with **Unlock** / **Reset**, **Unlock all** |
-| Control & safety | Remote control on/off, setpoint min/max clamp, log level | |
+| Control & safety | Remote control on/off, **profile writing** on/off, setpoint min/max clamp, log level | |
 
 How saving works:
 
@@ -368,8 +420,21 @@ Authenticate with `X-API-Key: <key>` or `Authorization: Bearer <key>`. Responses
 | `POST /control/manual` | `{"action":"start"\|"stop"}` | Requires manual mode |
 | `POST /control/timer` | `{"action":"start","seconds":3600}` | Requires timer mode; seconds 1–65535 |
 | `POST /control/profile` | `{"action":"run","profile":3}` | Actions: run, hold, release, next, abort, exit_hold_sp. `profile` (0–63) only with run |
-| `POST /control/relay` | `{"relay":1,"on":true}` | Manual-mode relays 1–4 |
+| `POST /control/relay` | `{"relay":1,"on":true}` | Relays 1–4 in manual or timer mode (refused in profile mode, where they are profile events) |
 | `POST /control/high-limit` | `{"value":250}` | Only if `ALLOW_HIGH_LIMIT_WRITE=true` |
+
+Profile endpoints (reading: API key or dashboard; writing: dashboard **password** sign-in, profile writing on, no profile running):
+
+| Method & path | Body | Notes |
+|---|---|---|
+| `GET /profiles` | – | Profiles in the controller (number, name), free segments, write status |
+| `GET /profiles/<n>` | – | One profile with all segments |
+| `POST /profiles/validate` | `{"number":5,"profile":{…}}` | Check a profile without writing |
+| `PUT /profiles/<n>` | `{"profile":{…}}` | Back up, write, read back; `409` if writing is off or a profile runs, `422` with `problems` if invalid |
+| `DELETE /profiles/<n>` | – | Back up, then delete |
+| `GET /profiles/export` | – | All profiles as a JSON file (also stored as a backup) |
+| `GET /profiles/backups`, `/profiles/backups/<id>` | – | List / download stored backups |
+| `POST /profiles/restore` | `{"document":{…},"numbers":[…]}` | Write profiles from a backup file |
 
 Runs endpoints (API key or dashboard login):
 
@@ -434,10 +499,15 @@ app/
   api.py          REST API
   settings.py     editable settings: schema, validation, .env writer, serial/DB tests
   settings_api.py settings endpoints + live apply
+  profile_proto.py  E-106 2.9 profile messages, function-23 framing
+  profile_sim.py    simulated profile memory (simulator + tests)
+  profiles.py       profile read/validate/write/backup service
+  profiles_api.py   profile endpoints
   runs.py         run tracking (start/end detection, stats, queries)
   runs_api.py     runs endpoints, CSV export
   events.py       event categories/severity, queries, CSV, process-event detection
   lockout.py      lock after failed sign-ins / API keys, client address, local-network matching
+  templates/_header.html   shared header with tabs
   templates/_userbox.html  header user / local badge
   web.py          login + dashboard routes
   tools.py        gen-secret, gen-key, hash-password, test-connection

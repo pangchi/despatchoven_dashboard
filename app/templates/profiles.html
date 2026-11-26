@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protocol 3 Monitor · Profiles</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-level="{{ who.level if who else '' }}">
+{% with active='profiles', status='' %}{% include "_header.html" %}{% endwith %}
+<main class="profiles">
+  <aside class="card plist">
+    <div class="card-hdr"><h2>Profiles in controller</h2><button class="btn small" id="reload" title="Read again from the controller">↻</button></div>
+    <div class="memory" id="memory"></div>
+    <ul id="dir"><li class="muted">Reading from the controller…</li></ul>
+    <div class="side-actions">
+      <button class="btn primary" id="new">+ New profile</button>
+      <a class="btn" id="exportall" href="/api/v1/profiles/export" title="Read every profile and download a JSON backup">Back up all</a>
+      <label class="btn" id="restorebtn">Restore from file…<input type="file" id="restorefile" accept=".json,application/json" hidden></label>
+      <button class="btn" id="showbackups">Backups</button>
+    </div>
+  </aside>
+
+  <section class="editor">
+    <div class="banner" id="banner" hidden></div>
+    <div class="card" id="empty"><p class="muted">Choose a profile on the left, or create a new one.</p></div>
+
+    <form class="card" id="editor" hidden autocomplete="off">
+      <div class="card-hdr">
+        <h2 id="etitle">Profile</h2>
+        <span class="tag" id="dirty" hidden>unsaved changes</span>
+      </div>
+      <div class="hgrid">
+        <label>Number <select id="h_number"></select></label>
+        <label>Name <input id="h_name" maxlength="8" placeholder="max 8 chars" spellcheck="false"></label>
+        <label>Cycles <span class="inline"><input id="h_cycles" type="number" min="1" max="9999" class="narrow">
+          <label class="check"><input type="checkbox" id="h_inf"> infinite</label></span></label>
+        <label>Start
+          <select id="h_start"><option value="0">Immediately</option><option value="1">After a delay</option><option value="2">At day &amp; time</option></select></label>
+        <label class="dep" id="w_delay">Delay (hh:mm:ss) <input id="h_delay" placeholder="01:00:00" class="mid"><span class="verify" title="E-106 does not state the unit of this value. Check the first profile you save on the keypad.">verify on first use</span></label>
+        <label class="dep" id="w_tod">Time (hh:mm) <input id="h_tod" type="time" class="mid"></label>
+        <label class="dep" id="w_day">Day(s)
+          <select id="h_day"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option>
+            <option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="7">Sunday</option>
+            <option value="8">Monday–Friday</option><option value="9">Monday–Saturday</option><option value="10">Saturday &amp; Sunday</option><option value="11">Every day</option></select></label>
+        <label>After power failure
+          <select id="h_recovery"><option value="0">Control off</option><option value="1">Restart profile</option>
+            <option value="2">Hold last profile setpoint</option><option value="4">Continue where it was</option></select></label>
+        <label class="dep" id="w_rtime">Continue if off less than (hh:mm:ss) <input id="h_rtime" placeholder="00:30:00" class="mid"><span class="verify" title="E-106 does not state the unit of this value.">verify on first use</span></label>
+        <label>If aborted
+          <select id="h_abort"><option value="0">Control off</option><option value="1">Hold last profile setpoint</option></select></label>
+      </div>
+
+      <h3>Segments <span class="muted small" id="segcount"></span></h3>
+      <div class="tablewrap">
+        <table class="segtable">
+          <thead><tr><th>#</th><th>Type</th><th>Settings</th><th>Auto-hold</th><th>Events</th><th></th></tr></thead>
+          <tbody id="segs"></tbody>
+        </table>
+      </div>
+      <div class="row-start"><button type="button" class="btn small editonly" id="addseg">+ Add segment</button></div>
+
+      <ul class="problems" id="problems"></ul>
+
+      <h3>Setpoint preview <span class="muted small" id="duration"></span></h3>
+      <canvas id="preview" height="240"></canvas>
+      <p class="muted small" id="pnotes"></p>
+
+      <div class="actions">
+        <button type="submit" class="btn primary editonly" id="save">Save to controller</button>
+        <button type="button" class="btn" id="revert">Revert</button>
+        <button type="button" class="btn editonly" id="copy">Copy to…</button>
+        <a class="btn" id="dl" href="#">Download</a>
+        <span class="grow"></span>
+        <button type="button" class="btn control-only" id="run">Run this profile</button>
+        <button type="button" class="btn danger editonly" id="del">Delete</button>
+      </div>
+      <p class="msg" id="msg"></p>
+    </form>
+
+    <div class="card" id="restorebox" hidden>
+      <div class="card-hdr"><h2>Restore profiles</h2><button class="btn small" type="button" id="closerestore">Close</button></div>
+      <p class="muted small" id="restoreinfo"></p>
+      <div id="restorelist"></div>
+      <div class="actions"><button class="btn primary editonly" id="dorestore">Write selected to controller</button></div>
+      <div id="restoreresult"></div>
+    </div>
+
+    <div class="card" id="backupbox" hidden>
+      <div class="card-hdr"><h2>Backups</h2><button class="btn small" type="button" id="closebackups">Close</button></div>
+      <p class="muted small">Taken automatically before every change, and by “Back up all”. The newest 500 are kept.</p>
+      <div class="tablewrap"><table class="runs"><thead><tr><th>#</th><th>When</th><th>Why</th><th>Profiles</th><th>By</th><th></th></tr></thead>
+        <tbody id="backuprows"></tbody></table></div>
+    </div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='chart.js') }}"></script>
+<script src="{{ url_for('static', filename='profiles.js') }}"></script>
+</body>
+</html>

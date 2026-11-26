@@ -6,15 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
-<header>
-  <div class="brand"><a href="{{ url_for('web.index') }}" class="back">← Dashboard</a> Event log</div>
-  <div class="hdr-right">
-    <a class="btn small" href="{{ url_for('web.runs_page') }}">Runs</a>
-    <a class="btn small" href="{{ url_for('web.settings_page') }}">Settings</a>
-    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
-    {% include "_userbox.html" %}
-  </div>
-</header>
+{% with active='events', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <section class="sevbar" id="sevbar" aria-label="Filter by severity">
     <button type="button" data-sev="" class="on">All <b id="c_all">–</b></button>

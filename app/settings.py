@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from . import registers as R
 
-BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]
+BAUD_RATES = [4800, 9600, 19200, 38400, 57600, 115200]   # E-106 1.4.2
 
 # key, section, label, type, options/limits, help
 FIELDS = [
@@ -22,7 +22,7 @@ FIELDS = [
     ("SERIAL_BAUD", "serial", "Baud rate", "choice", {"options": BAUD_RATES}, "Must match the controller: Configuration Menu > Comms > Data rate."),
     ("SERIAL_PARITY", "serial", "Parity", "choice", {"options": ["N", "E", "O"]}, "N = none, E = even, O = odd."),
     ("SERIAL_STOPBITS", "serial", "Stop bits", "choice", {"options": [1, 2]}, ""),
-    ("MODBUS_ADDRESS", "serial", "Modbus address", "int", {"min": 1, "max": 247}, "Controller's Comms > Modbus address."),
+    ("MODBUS_ADDRESS", "serial", "Modbus address", "int", {"min": 1, "max": 255}, "Controller's Comms > Modbus address."),
     ("SERIAL_TIMEOUT", "serial", "Timeout (s)", "float", {"min": 0.05, "max": 5, "step": 0.05}, "Wait per request."),
     ("MODBUS_RETRIES", "serial", "Retries", "int", {"min": 0, "max": 5}, "Extra attempts before a read counts as failed."),
 
@@ -54,6 +54,7 @@ FIELDS = [
     ("ALLOWED_HOSTS", "security", "Extra host names", "str", {"max_len": 255}, "Passwordless access works when the page is opened by IP, localhost or this Pi's own name. Add other names you use (e.g. oven.lan), comma-separated."),
     ("TRUST_PROXY", "security", "Behind a reverse proxy", "bool", {}, "Turn on ONLY if nginx/Caddy/etc. in front of this app sets X-Real-IP / X-Forwarded-For. Otherwise clients could fake their address to dodge the lock."),
     ("CONTROL_ENABLED", "control", "Remote control enabled", "bool", {}, "Off = monitor only; all control commands are refused."),
+    ("PROFILE_WRITE_ENABLED", "control", "Profile writing", "bool", {}, "Let the Profiles editor create, change and delete profiles in the controller. Off = view and back up only. Writes need a password sign-in."),
     ("SETPOINT_MIN", "control", "Setpoint min", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Extra limit on top of the controller's own SP min. Blank = controller limit only."),
     ("SETPOINT_MAX", "control", "Setpoint max", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Blank = controller limit only."),
     ("LOG_LEVEL", "control", "App log level", "choice", {"options": ["DEBUG", "INFO", "WARNING", "ERROR"]}, ""),
@@ -319,7 +320,7 @@ def detect_serial(params, deadline_s=40):
     """Try common baud/parity combinations at the given address; first answer wins."""
     if params.simulator:
         return {"found": True, "SERIAL_BAUD": params.SERIAL_BAUD, "SERIAL_PARITY": params.SERIAL_PARITY, "tried": 0}
-    order = [params.SERIAL_BAUD] + [b for b in (19200, 9600, 38400, 57600, 115200, 4800, 2400, 1200)
+    order = [params.SERIAL_BAUD] + [b for b in (19200, 9600, 38400, 57600, 115200, 4800)
                                    if b != params.SERIAL_BAUD]
     parities = [params.SERIAL_PARITY] + [p for p in ("N", "E", "O") if p != params.SERIAL_PARITY]
     tried, skipped, t_end = 0, 0, time.monotonic() + deadline_s

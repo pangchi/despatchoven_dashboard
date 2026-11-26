@@ -49,6 +49,8 @@ _CATEGORY = {
     "startup": "system", "purge": "system", "purge_check": "system", "comm_lost": "system",
     "comm_restored": "system", "db_connected": "system",
     "set_setpoint": "control", "set_mode": "control", "manual": "control", "timer": "control",
+    "profile_saved": "control", "profile_save_failed": "control", "profile_deleted": "control",
+    "profile_backup": "control", "profile_restored": "control",
     "profile": "control", "relay": "control", "set_high_limit": "control",
     "login": "access", "logout": "access", "login_failed": "access", "login_locked": "access",
     "api_key_rejected": "access", "api_locked": "access", "login_unlocked": "access", "local_access": "access",

@@ -70,9 +70,12 @@ def create_app(cfg=None):
     if db_error:
         poller.db_ok, poller.db_error = False, db_error
     app.extensions["p3"] = Services(cfg, db, controller, poller, runs, Lockouts(db, cfg))
+    from .profiles import ProfileService
+    app.extensions["p3"].profiles = ProfileService(app.extensions["p3"])
 
-    from . import api, runs_api, settings_api, web
+    from . import api, profiles_api, runs_api, settings_api, web
     app.register_blueprint(api.bp)
+    app.register_blueprint(profiles_api.bp)
     app.register_blueprint(runs_api.bp)
     app.register_blueprint(settings_api.bp)
     app.register_blueprint(web.bp)
@@ -87,7 +90,7 @@ def create_app(cfg=None):
     @app.context_processor
     def _inject_version():
         from flask import g
-        return {"app_version": __version__, "who": getattr(g, "user", None)}
+        return {"app_version": __version__, "who": getattr(g, "user", None), "simulator": cfg.simulator}
 
     @app.url_defaults
     def _static_cache_bust(endpoint, values):

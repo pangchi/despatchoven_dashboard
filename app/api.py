@@ -322,6 +322,8 @@ def relay():
         raise BadRequest("'on' must be true or false")
 
     def do(ctl):
+        if int(ctl.read(R.READ_MAP["current_mode"])) not in (2, 3):
+            raise BadRequest("relays can only be switched in manual or timer mode (in profile mode they are profile events)")
         ctl.write(R.MANUAL_RELAYS[n], 1 if on else 0)
         return {"relay": n, "on": on}
 

@@ -1,0 +1,20 @@
+{# Shared header with tabs. Use: {% with active='runs', status='' %}{% include "_header.html" %}{% endwith %}
+   status: 'full' = controller + DB tags (dashboard), 'conn' = controller tag only (settings) #}
+<header class="topbar">
+  <div class="brand">Protocol 3 Monitor{% if simulator %} <span class="tag warn">SIMULATOR</span>{% endif %}</div>
+  <nav class="tabs" aria-label="Sections">
+    {% set tabs = [('dashboard', 'web.index', 'Dashboard'), ('profiles', 'web.profiles_page', 'Profiles'),
+                   ('runs', 'web.runs_page', 'Runs'), ('events', 'web.events_page', 'Events'),
+                   ('settings', 'web.settings_page', 'Settings')] %}
+    {% for key, endpoint, label in tabs %}
+    <a href="{{ url_for(endpoint) }}" class="tab{% if active == key %} on{% endif %}"{% if active == key %} aria-current="page"{% endif %}
+       {% if key == 'settings' and who and who.kind != 'password' %}title="Needs the password"{% endif %}>{{ label }}{% if key == 'settings' and who and who.kind != 'password' %} <span aria-hidden="true">🔒</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <div class="hdr-right">
+    {% if status in ('full', 'conn') %}<span id="conn" class="tag">connecting…</span>{% endif %}
+    {% if status == 'full' %}<span id="dbtag" class="tag">DB</span>{% endif %}
+    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
+    {% include "_userbox.html" %}
+  </div>
+</header>

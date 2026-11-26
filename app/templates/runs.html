@@ -6,15 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
-<header>
-  <div class="brand"><a href="{{ url_for('web.index') }}" class="back">← Dashboard</a> Runs</div>
-  <div class="hdr-right">
-    <a class="btn small" href="{{ url_for('web.events_page') }}">Events</a>
-    <a class="btn small" href="{{ url_for('web.settings_page') }}">Settings</a>
-    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
-    {% include "_userbox.html" %}
-  </div>
-</header>
+{% with active='runs', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <form class="card filters" id="filters">
     <label>Search <input name="q" placeholder="label or notes" maxlength="100"></label>

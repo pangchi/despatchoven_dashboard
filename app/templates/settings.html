@@ -6,14 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
-<header>
-  <div class="brand"><a href="{{ url_for('web.index') }}" class="back">← Dashboard</a> Settings</div>
-  <div class="hdr-right">
-    <span id="conn" class="tag">…</span>
-    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
-    {% include "_userbox.html" %}
-  </div>
-</header>
+{% with active='settings', status='conn' %}{% include "_header.html" %}{% endwith %}
 
 <main class="settings">
   <p class="muted intro">Changes are saved to <code id="envfile">.env</code> (previous version kept as <code>.env.bak</code>)

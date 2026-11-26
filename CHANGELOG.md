@@ -3,6 +3,50 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [2.1.0] - 2026-11-26
+
+### Changed
+- **Tab navigation**: one shared header on every page with tabs Dashboard · Profiles · Runs · Events · Settings,
+  replacing the different button sets per page. The active tab is underlined; the run detail page highlights Runs
+  and has a "← All runs" link. Settings shows 🔒 for passwordless local users.
+- The SIMULATOR badge shows on every page.
+- Phones: tabs on their own row (scrolls sideways if needed), controller status shown as a coloured dot,
+  version and DB tag hidden below 480 px.
+
+## [2.0.0] - 2026-11-21
+
+### Added
+- **Profile editor** (`/profiles`): list profiles and segment-memory use; edit profile settings (name, cycles, start
+  trigger, power-fail recovery, abort action) and segments (ramp time/rate, step, dwell, hold, loop, join, end,
+  repeat-then-end) with auto-hold and events 1–5. Move, insert and delete segments; live server-side validation;
+  setpoint preview with loops expanded; copy, delete, download, run.
+- Profile protocol per E-106 V2 section 2.9: CP/WP/EP/WS/IS/ES/DP/DS/SR/RP/RS/PN/PS messages via function 23 on
+  register 8198, sent as raw RTU frames on the app's own serial port. Read commands are retried; changing commands
+  are never resent.
+- Write safety: `PROFILE_WRITE_ENABLED` (off by default, in Settings), password sign-in only, refused while a
+  profile is running/held/delayed, automatic backup before every change, delete-then-rewrite (WP keeps old
+  segments), read-back verification, automatic roll-back if writing fails part-way.
+- Profile backups (`profile_backups` table, newest 500): Back up all (JSON download), backup list with download and
+  restore, restore from file.
+- Detection of E-106 ambiguities: segment numbering base (0/1) and the read-segment reply length (12/11 registers;
+  when events can't be read, existing profiles are not rewritten).
+- Events: `profile_saved`, `profile_save_failed`, `profile_deleted`, `profile_backup`, `profile_restored`.
+- Simulator: profile memory following the E-106 rules (seeded with two demo profiles) and runs of stored profiles
+  (`P3_SIM_SPEED`); the virtual RS-485 test slave answers function 23.
+- README: first-test checklist for the real oven.
+- Tests for message layouts, response decoding, validation, read/write/rollback, both numbering variants, and the
+  short reply.
+
+### Fixed
+- **Alarm status registers 2–5 were mapped to the wrong alarm blocks** (now 6148/6164/6180/6196/6212 for alarms 1–5,
+  checked against E-106).
+- Relay commands are refused in profile mode (registers 8249–8252 are read-only profile events there).
+- Baud rates limited to those the controller supports (4800–115200); Modbus address range 1–255.
+- The preview chart no longer breaks lines between widely spaced points.
+
+### Changed
+- Every register address re-checked against the E-106 V2 manual.
+
 ## [1.8.0] - 2026-11-20
 
 ### Added

@@ -98,6 +98,7 @@ class Config:
         self.ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "").strip()  # extra host names for passwordless access
 
         self.CONTROL_ENABLED = _bool("CONTROL_ENABLED", True)
+        self.PROFILE_WRITE_ENABLED = _bool("PROFILE_WRITE_ENABLED", False)   # profile editor may write to the controller
         self.ALLOW_HIGH_LIMIT_WRITE = _bool("ALLOW_HIGH_LIMIT_WRITE", False)
         self.SETPOINT_MIN = _optfloat("SETPOINT_MIN")
         self.SETPOINT_MAX = _optfloat("SETPOINT_MAX")

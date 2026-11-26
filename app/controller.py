@@ -34,6 +34,10 @@ class _Base:
     def close(self):
         pass
 
+    def fc23(self, read_qty, write_bytes, idempotent=True):
+        """Function 23 transaction at the profile configuration address; returns the read bytes."""
+        raise NotImplementedError
+
     # -- helpers --
     def read(self, reg):
         with self.lock:
@@ -129,6 +133,55 @@ class ModbusController(_Base):
     def _read_raw(self, address, signed):
         return self._retry(lambda: self.inst.read_register(address, 0, functioncode=3, signed=signed))
 
+    def fc23(self, read_qty, write_bytes, idempotent=True):
+        """Raw RTU function 23 (minimalmodbus has no read/write-multiple). Commands that change the
+        controller (idempotent=False) are never re-sent automatically: a repeated WS would add a segment."""
+        from .profile_proto import ModbusException, check_crc, fc23_frame
+        frame = fc23_frame(self.cfg.MODBUS_ADDRESS, read_qty, write_bytes)
+        tries = (self.cfg.MODBUS_RETRIES + 1) if idempotent else 1
+        last = None
+        with self.lock:
+            for attempt in range(tries):
+                try:
+                    if self.inst is None:
+                        self.connect()
+                    port = self.inst.serial
+                    old_timeout = port.timeout
+                    port.timeout = max(2.0, self.cfg.SERIAL_TIMEOUT)   # profile memory writes can be slow
+                    try:
+                        port.reset_input_buffer()
+                        time.sleep(0.005)                              # >= 3.5 character times of silence
+                        port.write(frame)
+                        port.flush()
+                        head = port.read(2)
+                        if len(head) < 2:
+                            raise ControllerError("no answer to profile command (timeout)")
+                        if head[0] != self.cfg.MODBUS_ADDRESS:
+                            raise ControllerError(f"answer from unexpected address {head[0]}")
+                        if head[1] == 0x97:
+                            rest = port.read(3)
+                            if len(rest) < 3 or not check_crc(head + rest):
+                                raise ControllerError("corrupt exception reply")
+                            raise ModbusException(rest[0])
+                        if head[1] != 0x17:
+                            raise ControllerError(f"unexpected function code {head[1]} in reply")
+                        count = port.read(1)
+                        if not count:
+                            raise ControllerError("reply truncated")
+                        body = port.read(count[0] + 2)
+                        reply = head + count + body
+                        if len(body) < count[0] + 2 or not check_crc(reply):
+                            raise ControllerError("reply failed CRC check")
+                        return body[:count[0]]
+                    finally:
+                        port.timeout = old_timeout
+                except ModbusException:
+                    raise
+                except Exception as e:
+                    last = e
+                    time.sleep(0.05 * (attempt + 1))
+        raise ControllerError(f"profile command failed: {last}")
+
     def _write_raw(self, address, value):
         # value is already masked to 0..65535 (two's complement for negatives)
         self._retry(lambda: self.inst.write_register(address, value, 0, functioncode=6, signed=False))
@@ -144,6 +197,12 @@ class SimulatedController(_Base):
         self.last = time.monotonic()
         self.profile_t0 = None
         self.segment_s = float(os.getenv("P3_SIM_SEGMENT_S", "120"))
+        self.speed = float(os.getenv("P3_SIM_SPEED", "60"))      # stored profiles run this many times faster
+        self.profile_start_sp = 25.0
+        from .profile_sim import SimProfileMemory
+        self.profile_mem = SimProfileMemory()
+        if os.getenv("P3_SIM_DEMO_PROFILES", "1") == "1":
+            self.profile_mem.seed_demo()
         self.alarm1_above = float(os.getenv("P3_SIM_ALARM1", "1e9"))   # demo: alarm 1 = PV above this
         b = lambda r, v: self.regs.__setitem__(r.address, r.encode(v))
         b(R.READ_MAP["manual_sp"], 100.0)
@@ -184,13 +243,24 @@ class SimulatedController(_Base):
             if st in (1, 2) and self.profile_t0 is not None:
                 if st == 2:
                     self.profile_t0 += dt          # held: profile time stands still, SP stays put
-                t = now - self.profile_t0          # demo profile: ramp to 150, then dwell (P3_SIM_SEGMENT_S each)
-                seg = self.segment_s
-                sp = min(150.0, 25 + t * 125 / seg)
-                self._set("active_segment", 1 if t < seg else 2)
-                self._set("segment_type", 1 if t < seg else 3)
-                self._set("profile_remaining", int(max(0, 2 * seg - t)))
-                if st == 1 and t >= 2 * seg:
+                t = now - self.profile_t0
+                stored = self.profile_mem.profiles.get(int(self._get("selected_profile") or 0))
+                if stored:                         # run the stored profile (time sped up by P3_SIM_SPEED)
+                    from .profile_sim import setpoint_at
+                    r = setpoint_at(stored["segments"], t * self.speed, self.profile_start_sp)
+                    sp = r["sp"]
+                    self._set("active_segment", r["segment"])
+                    self._set("segment_type", r["type_code"])
+                    self._set("profile_remaining", int(r["remaining"] / self.speed))
+                    done = r["done"]
+                else:                              # demo profile: ramp to 150, then dwell (P3_SIM_SEGMENT_S each)
+                    seg = self.segment_s
+                    sp = min(150.0, 25 + t * 125 / seg)
+                    self._set("active_segment", 1 if t < seg else 2)
+                    self._set("segment_type", 1 if t < seg else 3)
+                    self._set("profile_remaining", int(max(0, 2 * seg - t)))
+                    done = t >= 2 * seg
+                if st == 1 and done:
                     self._set("profile_status", 6)
                     running = False
             self._set("working_sp", sp)
@@ -225,6 +295,7 @@ class SimulatedController(_Base):
             if value == 1:
                 self.regs[st_reg] = 1
                 self.profile_t0 = time.monotonic()
+                self.profile_start_sp = self.pv          # profiles start from the current PV
             elif value == 2:
                 self.regs[st_reg] = 2
             elif value == 5:
@@ -234,6 +305,14 @@ class SimulatedController(_Base):
             self.regs[address] = 0
             return
         self.regs[address] = value
+
+
+def _sim_fc23(self, read_qty, write_bytes, idempotent=True):
+    with self.lock:
+        return self.profile_mem.handle(read_qty, write_bytes)
+
+
+SimulatedController.fc23 = _sim_fc23
 
 
 def make_controller(cfg):

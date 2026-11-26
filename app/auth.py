@@ -163,10 +163,11 @@ def session_api(fn):
     def wrapper(*a, **kw):
         user = password_user()
         if not user:
-            return jsonify(error="settings need a dashboard login (API keys are not accepted here)"), 401
+            return jsonify(error="this needs a dashboard sign-in with the password (API keys are not accepted here)"), 401
         if request.method not in ("GET", "HEAD") and request.headers.get("X-Requested-With") != "p3-dashboard":
             return jsonify(error="missing X-Requested-With header"), 403
         g.actor = f"web:{user}"
+        g.user = {"name": g.actor, "label": user, "kind": "password", "level": "control"}
         return fn(*a, **kw)
 
     return wrapper

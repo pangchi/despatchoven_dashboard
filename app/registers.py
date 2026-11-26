@@ -41,7 +41,8 @@ READ_MAP = {
     "manual_sp":        Reg(3960, dp1=True, writable=True),  # manual / timer setpoint
     "working_sp":       Reg(8256, dp1=True),   # current (profile) setpoint
     "hl_pv":            Reg(9006, dp1=True),   # high-limit thermocouple
-    "hl_status":        Reg(9007),             # bit0 open, bit1 low, bit2 high (tripped)
+    "hl_status":        Reg(9007),             # bit0 open, bit1 low, bit2 high (tripped) per E-106 2.1.2;
+                                               # 2.5.6 also lists 9007 as 0/1 alarm status - verify on the unit
     "hl_alarm_value":   Reg(9022, dp1=True, writable=True),
     "power":            Reg(4329),             # primary output power %
     "current_mode":     Reg(8280),             # 0 select, 1 config, 2 manual, 3 timer, 4 profile
@@ -56,8 +57,8 @@ READ_MAP = {
     "relay_bits":       Reg(2170),             # bit0..4 relay 1..5
 }
 
-# Alarm status registers: alarm block base + 4
-ALARM_STATUS = {1: 6148, 2: 6180, 3: 6196, 4: 6212, 5: 6164}
+# Alarm status registers (E-106 V2 sections 2.5.1-2.5.5). Fixed in 2.0.0: alarms 2-5 were mapped to the wrong blocks.
+ALARM_STATUS = {1: 6148, 2: 6164, 3: 6180, 4: 6196, 5: 6212}
 
 # Read once on connect (and on demand)
 INFO_MAP = {
@@ -75,6 +76,7 @@ PROFILE_CONTROL = Reg(8245, writable=True)
 MANUAL_RELAYS = {i: Reg(8248 + i, writable=True) for i in range(1, 5)}  # 8249..8252
 
 MODE_SELECT_VALUES = {"manual": 1, "timer": 2, "profile": 3, "select": 4}
+# In profile mode 8249-8252 are read-only event states, so manual relays only work in manual/timer mode.
 PROFILE_COMMANDS = {"run": 1, "hold": 2, "abort": 3, "next": 4, "release": 5, "exit_hold_sp": 6}
 
 CURRENT_MODE = {0: "mode select", 1: "configuration", 2: "manual", 3: "timer", 4: "profile"}

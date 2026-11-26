@@ -6,18 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
-<header>
-  <div class="brand">Protocol 3 Monitor{% if cfg.simulator %} <span class="tag warn">SIMULATOR</span>{% endif %}</div>
-  <div class="hdr-right">
-    <span id="conn" class="tag">connecting…</span>
-    <span id="dbtag" class="tag">DB</span>
-    <a class="btn small" href="{{ url_for('web.runs_page') }}">Runs</a>
-    <a class="btn small" href="{{ url_for('web.events_page') }}">Events</a>
-    <a class="btn small" href="{{ url_for('web.settings_page') }}">Settings</a>
-    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
-    {% include "_userbox.html" %}
-  </div>
-</header>
+{% with active='dashboard', status='full' %}{% include "_header.html" %}{% endwith %}
 
 <main>
   <section class="tiles">

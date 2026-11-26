@@ -58,7 +58,7 @@ function drawChart(cv, rows, t0, t1, opts = {}) {
   }
   // gaps longer than 3.5x the median spacing are drawn as breaks (comm loss, monitor offline)
   const gaps = rows.slice(1).map((r, i) => r.t - rows[i].t).sort((a, b) => a - b);
-  const brk = Math.max(15000, (gaps[gaps.length >> 1] || 0) * 3.5);
+  const brk = opts.noGaps ? Infinity : Math.max(15000, (gaps[gaps.length >> 1] || 0) * 3.5);
   const line = (key, color, w, yf) => {
     c.strokeStyle = color; c.lineWidth = w; c.beginPath();
     let prev = null;
@@ -129,6 +129,11 @@ function describeEvent(e) {
     api_key_rejected: () => `Rejected API key from ${d.ip} (${d.path})` + (d.attempts_left != null ? ` – ${d.attempts_left} attempt(s) left` : ""),
     password_changed: () => `Dashboard password changed from ${d.ip} – other browsers signed out`,
     password_change_failed: () => `Password change refused from ${d.ip}: ${d.reason}` + (d.attempts_left != null ? ` – ${d.attempts_left} attempt(s) left` : ""),
+    profile_saved: () => `Profile ${d.profile} “${d.name}” saved (${d.segments} segments)` + (d.verified ? " – verified" : " – NOT verified") + (d.backup ? `, backup #${d.backup}` : ""),
+    profile_save_failed: () => `Profile ${d.profile} save FAILED: ${d.error}` + (d.restored_previous ? " – previous version written back" : ""),
+    profile_deleted: () => `Profile ${d.profile} “${d.name}” deleted (backup #${d.backup})`,
+    profile_backup: () => `${d.profiles} profile(s) backed up (#${d.backup})`,
+    profile_restored: () => `Profiles restored from file: ${(d.results || []).map((r) => r.number + (r.ok ? " ✓" : " ✗")).join(", ")}`,
     local_access: () => `Dashboard used without password from ${d.ip} (trusted network, ${d.level === "view" ? "view only" : "full control"})`,
     api_locked: () => `API KEYS LOCKED for ${d.minutes} min from ${d.ip} (lock #${d.level})`,
     startup: () => `Monitor started – v${d.version}, port ${d.port}`,

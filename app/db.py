@@ -99,12 +99,14 @@ class Database:
     def init_schema(self):
         from .events import SCHEMA as EVENTS_SCHEMA
         from .lockout import SCHEMA as LOCKOUT_SCHEMA
+        from .profiles import SCHEMA as PROFILES_SCHEMA
         from .runs import SCHEMA as RUNS_SCHEMA
         with self._conn() as conn, conn.cursor() as cur:
             cur.execute(SCHEMA)
             cur.execute(RUNS_SCHEMA)
             cur.execute(EVENTS_SCHEMA)
             cur.execute(LOCKOUT_SCHEMA)
+            cur.execute(PROFILES_SCHEMA)
         self.ensure_partitions()
 
     # ---------- partitions ----------

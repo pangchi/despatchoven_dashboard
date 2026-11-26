@@ -6,17 +6,11 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body data-run="{{ run_id }}" class="{% if who and who.level == 'view' %}viewonly{% endif %}">
-<header>
-  <div class="brand"><a href="{{ url_for('web.runs_page') }}" class="back">← Runs</a> Run #{{ run_id }}</div>
-  <div class="hdr-right">
-    <a class="btn small" href="{{ url_for('web.index') }}">Dashboard</a>
-    <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
-    {% include "_userbox.html" %}
-  </div>
-</header>
+{% with active='runs', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <section class="runhead">
     <div>
+      <a href="{{ url_for('web.runs_page') }}" class="crumb">← All runs</a>
       <h1 id="title">Run #{{ run_id }}</h1>
       <div class="muted" id="subtitle"></div>
     </div>
