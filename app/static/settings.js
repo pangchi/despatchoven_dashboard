@@ -4,10 +4,10 @@ let schema = null;         // last settings from the server
 const original = {};       // key -> string value as loaded
 const inputs = {};         // key -> element holding the value
 
-async function api(path, body) {
+async function api(path, body, method = "POST") {
   const opt = { headers: { "X-Requested-With": "p3-dashboard" }, credentials: "same-origin" };
   if (body !== undefined) {
-    opt.method = "POST";
+    opt.method = method;
     opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(body);
   }
@@ -92,11 +92,12 @@ function render(data) {
     });
     const card = el("section", { className: "card", id: "sec_" + sec.id }, el("h2", { textContent: sec.title }), ...rows);
     if (sec.id === "serial") card.append(serialTools());
+    if (sec.id === "serial") return [card, ovensCard()];
     if (sec.id === "db") card.append(dbTools());
     if (sec.id === "security") card.append(lockTools());
     return card;
   });
-  $("sections").replaceChildren(...out);
+  $("sections").replaceChildren(...out.flat());
   $("readonly").replaceChildren(...Object.entries(data.readonly).flatMap(([k, v]) =>
     [el("dt", { textContent: k }), el("dd", { textContent: typeof v === "boolean" ? (v ? "enabled" : "disabled") : String(v) })]));
   updateDirty();
@@ -124,7 +125,7 @@ function payload(keys) {
   });
   return body;
 }
-const SERIAL = ["SERIAL_PORT", "SERIAL_BAUD", "SERIAL_PARITY", "SERIAL_STOPBITS", "MODBUS_ADDRESS", "SERIAL_TIMEOUT", "MODBUS_RETRIES"];
+const SERIAL = ["SERIAL_PORT", "SERIAL_BAUD", "SERIAL_PARITY", "SERIAL_STOPBITS", "SERIAL_TIMEOUT", "MODBUS_RETRIES"];
 const DB = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"];
 
 // ---------------------------------------------------------------- tools
@@ -134,11 +135,14 @@ function serialTools() {
   const box = el("div", { className: "result" });
   const test = el("button", { className: "btn", type: "button", textContent: "Test connection" });
   const detect = el("button", { className: "btn", type: "button", textContent: "Auto-detect baud / parity" });
+  const who = el("select", { id: "testaddr", title: "Which controller answers the test" });
+  (ovenState.saved || []).forEach((o) => who.append(el("option", { value: o.address, textContent: `${o.name} (address ${o.address})` })));
+  const withAddr = () => ({ ...payload(SERIAL), address: who.value });
   test.onclick = async () => {
     result(box, "busy", "Testing… (live polling pauses for a moment)");
     test.disabled = detect.disabled = true;
     try {
-      const r = await api("/api/v1/settings/test-serial", payload(SERIAL));
+      const r = await api("/api/v1/settings/test-serial", withAddr());
       if (r.ok) result(box, "ok", `✓ Controller answered in ${r.ms} ms · PV ${r.pv} ${r.units} · mode: ${r.mode} · SP range ${r.sp_min}–${r.sp_max}`);
       else result(box, "err", "✗ No valid answer: " + r.error);
     } catch (e) { result(box, "err", "✗ " + e.message); }
@@ -148,7 +152,7 @@ function serialTools() {
     result(box, "busy", "Scanning baud rates and parity at this address… up to 40 s");
     test.disabled = detect.disabled = true;
     try {
-      const r = await api("/api/v1/settings/detect-serial", payload(SERIAL));
+      const r = await api("/api/v1/settings/detect-serial", withAddr());
       if (r.found) {
         inputs.SERIAL_BAUD.value = String(r.SERIAL_BAUD);
         inputs.SERIAL_PARITY.value = r.SERIAL_PARITY;
@@ -159,8 +163,161 @@ function serialTools() {
     } catch (e) { result(box, "err", "✗ " + e.message); }
     test.disabled = detect.disabled = false;
   };
-  return el("div", { className: "tools" }, el("div", { className: "btns" }, test, detect), box);
+  return el("div", { className: "tools" },
+    el("div", { className: "btns" }, el("label", { className: "inline small" }, "Test with ", who), test, detect), box);
 }
+
+// ---------------------------------------------------------------- ovens on the bus
+const ovenState = { saved: null, rows: [], live: {} };
+
+function ovensDirty() {
+  const norm = (l) => JSON.stringify((l || []).map((o) => [o.id ?? null, o.name.trim(), +o.address, !!o.enabled]));
+  return norm(ovenState.rows) !== norm(ovenState.saved);
+}
+
+function ovensCard() {
+  const card = el("section", { className: "card", id: "sec_ovens" });
+  const body = el("div", { id: "ovenbody" });
+  card.append(el("h2", { textContent: "Ovens on the bus" }),
+    el("p", { className: "muted small", textContent:
+      "Every Protocol 3 on the RS-485 bus needs its own Modbus address (controller: Comms > Modbus address) and the same baud rate and parity as above. " +
+      "Removing an oven keeps its runs, events and telemetry in the database. Saving applies immediately." }), body);
+  if (ovenState.saved) drawOvens(body);
+  else loadOvens();
+  return card;
+}
+
+async function loadOvens() {
+  try {
+    const d = await api("/api/v1/settings/ovens");
+    ovenState.saved = d.ovens.map((o) => ({ id: o.id, name: o.name, address: o.address, enabled: o.enabled }));
+    ovenState.rows = ovenState.saved.map((o) => ({ ...o }));
+    ovenState.max = d.max;
+    d.ovens.forEach((o) => { ovenState.live[o.id] = o; });
+    if (schema) render(schema);            // redraw with the oven list (also fills the test-address picker)
+  } catch (e) { const b = $("ovenbody"); if (b) b.textContent = "Could not load ovens: " + e.message; }
+}
+
+function drawOvens(body) {
+  body = body || $("ovenbody");
+  if (!body) return;
+  const rows = ovenState.rows;
+  const tbody = el("tbody");
+  rows.forEach((o, i) => {
+    const name = el("input", { type: "text", value: o.name, maxLength: 32, "aria-label": "Oven name" });
+    name.oninput = () => { o.name = name.value; drawSave(); };
+    const addr = el("input", { type: "number", min: 1, max: 255, value: o.address, "aria-label": "Modbus address" });
+    addr.oninput = () => { o.address = parseInt(addr.value, 10) || ""; drawSave(); };
+    const en = el("input", { type: "checkbox", checked: !!o.enabled, "aria-label": "Enabled" });
+    en.onchange = () => { o.enabled = en.checked; drawSave(); };
+    const live = o.id != null ? ovenState.live[o.id] : null;
+    const st = el("span", { className: "tag " + (!live ? "" : !live.enabled ? "" : live.comm_ok ? "ok" : "bad"),
+      textContent: !live ? "new" : !live.enabled ? "disabled" : live.comm_ok ? `online · PV ${live.pv ?? "–"}` : "offline" });
+    if (live && live.comm_error) st.title = live.comm_error;
+    const res = el("div", { className: "small" });
+    const test = el("button", { type: "button", className: "btn tiny", textContent: "Test" });
+    test.onclick = async () => {
+      res.className = "small muted"; res.textContent = `Asking address ${o.address}…`;
+      try {
+        const r = await api("/api/v1/settings/ovens/test", { address: o.address });
+        res.className = "small " + (r.ok ? "ok" : "err");
+        res.textContent = r.ok ? `✓ answered · PV ${r.pv}${r.units ? " " + r.units : ""}${r.ms ? ` · ${r.ms} ms` : ""}` : "✗ " + r.error;
+      } catch (e) { res.className = "small err"; res.textContent = "✗ " + e.message; }
+    };
+    const up = el("button", { type: "button", className: "btn tiny", textContent: "↑", title: "Move up", disabled: i === 0 });
+    up.onclick = () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; drawOvens(); };
+    const down = el("button", { type: "button", className: "btn tiny", textContent: "↓", title: "Move down", disabled: i === rows.length - 1 });
+    down.onclick = () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; drawOvens(); };
+    const del = el("button", { type: "button", className: "btn tiny danger", textContent: "Remove", disabled: rows.length === 1 });
+    del.onclick = () => {
+      if (o.id != null && !confirm(`Remove “${o.name}”? Its history stays in the database; it is just no longer read.`)) return;
+      rows.splice(i, 1); drawOvens();
+    };
+    tbody.append(el("tr", {}, el("td", {}, name), el("td", {}, addr), el("td", {}, en),
+      el("td", {}, st, res), el("td", { className: "acts" }, test, " ", up, down, " ", del)));
+  });
+  const add = el("button", { type: "button", className: "btn", textContent: "+ Add oven", disabled: rows.length >= (ovenState.max || 16) });
+  add.onclick = () => {
+    const used = new Set(rows.map((o) => +o.address));
+    let a = 1; while (used.has(a)) a++;
+    rows.push({ id: null, name: `Oven ${rows.length + 1}`, address: a, enabled: true });
+    drawOvens();
+  };
+  const save = el("button", { type: "button", className: "btn primary", id: "ovensave", textContent: "Save ovens" });
+  const revert = el("button", { type: "button", className: "btn", id: "ovenrevert", textContent: "Revert" });
+  revert.onclick = () => { ovenState.rows = ovenState.saved.map((o) => ({ ...o })); drawOvens(); };
+  save.onclick = saveOvens;
+
+  const from = el("input", { type: "number", min: 1, max: 255, value: 1, "aria-label": "Scan from address" });
+  const to = el("input", { type: "number", min: 1, max: 255, value: 16, "aria-label": "Scan to address" });
+  const scan = el("button", { type: "button", className: "btn", textContent: "Scan bus" });
+  const sres = el("div", { className: "result", id: "scanres" });
+  scan.onclick = async () => {
+    result(sres, "busy", `Asking addresses ${from.value}–${to.value}… live polling pauses meanwhile`);
+    scan.disabled = true;
+    try {
+      const r = await api("/api/v1/settings/ovens/scan", { from: +from.value, to: +to.value });
+      sres.className = "result " + (r.found.length ? "ok" : "err");
+      sres.replaceChildren(r.found.length ? `Found ${r.found.length} controller${r.found.length > 1 ? "s" : ""}:` :
+        `No controller answered (${r.tried} addresses${r.complete ? "" : ", stopped: " + r.error}).`);
+      r.found.forEach((f) => {
+        const known = ovenState.rows.find((o) => +o.address === f.address);
+        const line = el("div", {}, `Address ${f.address} · PV ${f.pv}${f.units ? " " + f.units : ""} · `);
+        if (known) line.append(el("span", { className: "muted", textContent: `already “${known.name}”` }));
+        else {
+          const b = el("button", { type: "button", className: "btn tiny", textContent: "Add" });
+          b.onclick = () => { ovenState.rows.push({ id: null, name: `Oven ${ovenState.rows.length + 1}`, address: f.address, enabled: true }); drawOvens(); };
+          line.append(b);
+        }
+        sres.append(line);
+      });
+      if (r.note) sres.append(el("div", { className: "muted small", textContent: r.note }));
+    } catch (e) { result(sres, "err", "✗ " + e.message); }
+    scan.disabled = false;
+  };
+
+  body.replaceChildren(
+    el("div", { className: "tablewrap" }, el("table", { className: "oventable" },
+      el("thead", {}, el("tr", {}, ...["Name", "Address", "Enabled", "Status", ""].map((t) => el("th", { textContent: t })))), tbody)),
+    el("div", { className: "btns" }, add, el("span", { className: "grow" }), revert, save),
+    el("div", { className: "scanrow" }, el("span", { className: "small", textContent: "Find controllers: addresses" }), from, "to", to, scan),
+    sres);
+  drawSave();
+}
+
+function drawSave() {
+  const d = ovensDirty();
+  const s = $("ovensave"), r = $("ovenrevert");
+  if (s) s.disabled = !d;
+  if (r) r.disabled = !d;
+  $("sec_ovens")?.classList.toggle("changed", d);
+}
+
+async function saveOvens() {
+  const rows = ovenState.rows.map((o) => ({ ...(o.id != null ? { id: o.id } : {}), name: o.name.trim(), address: +o.address, enabled: !!o.enabled }));
+  const removed = ovenState.saved.filter((o) => !rows.some((r) => r.id === o.id));
+  if (removed.length && !confirm(`Remove ${removed.map((o) => o.name).join(", ")}? History is kept.`)) return;
+  $("ovensave").disabled = true;
+  try {
+    const d = await api("/api/v1/settings/ovens", { ovens: rows }, "PUT");
+    ovenState.saved = d.ovens.map((o) => ({ id: o.id, name: o.name, address: o.address, enabled: o.enabled }));
+    ovenState.rows = ovenState.saved.map((o) => ({ ...o }));
+    d.ovens.forEach((o) => { ovenState.live[o.id] = o; });
+    render(schema);
+    toast(d.changed ? "Ovens saved & applied" : "Nothing changed", "ok");
+    setTimeout(refreshOvenStatus, 2500);
+  } catch (e) { toast("Ovens not saved: " + e.message, "err"); drawSave(); }
+}
+
+async function refreshOvenStatus() {
+  if (ovensDirty() || !ovenState.saved) return;       // don't redraw under the user's edits
+  try {
+    const d = await api("/api/v1/settings/ovens");
+    d.ovens.forEach((o) => { ovenState.live[o.id] = o; });
+    if (!ovensDirty() && !document.activeElement?.closest("#sec_ovens")) drawOvens();
+  } catch (e) { /* ignore */ }
+}
+setInterval(refreshOvenStatus, 5000);
 
 function dbTools() {
   const box = el("div", { className: "result" });
@@ -232,16 +389,19 @@ function toast(text, cls) {
   document.body.append(t);
   setTimeout(() => t.remove(), cls === "err" ? 9000 : 4000);
 }
-window.addEventListener("beforeunload", (e) => { if (changed().length) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => { if (changed().length || ovensDirty()) e.preventDefault(); });
 
 // ---------------------------------------------------------------- live status
 async function status() {
   try {
-    const s = await api("/api/v1/status");
+    const s = await api("/api/v1/ovens");
     const t = $("conn");
+    const en = s.ovens.filter((o) => o.oven.enabled), ok = en.filter((o) => o.comm_ok).length;
     if (s.paused) { t.textContent = "paused: " + s.paused; t.className = "tag warn"; }
-    else if (s.comm_ok) { t.textContent = "controller online"; t.className = "tag ok"; }
-    else { t.textContent = "controller offline"; t.className = "tag bad"; t.title = s.comm_error || ""; }
+    else if (en.length === 1) {
+      t.textContent = ok ? "controller online" : "controller offline"; t.className = "tag " + (ok ? "ok" : "bad");
+      t.title = en[0].comm_error || "";
+    } else { t.textContent = `${ok}/${en.length} ovens online`; t.className = "tag " + (ok === en.length ? "ok" : ok ? "warn" : "bad"); }
   } catch (e) { /* ignore */ }
 }
 

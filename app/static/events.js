@@ -11,8 +11,12 @@ async function get(path) {
   return j;
 }
 
+const MULTI = !!document.body.dataset.multi, COLS = MULTI ? 6 : 5;
+let ovenNames = {};
+
 function params(withPaging = true) {
   const f = new FormData($("filters")), p = new URLSearchParams();
+  if (f.get("oven")) p.set("oven", f.get("oven"));
   for (const k of ["q", "source"]) { const v = String(f.get(k) || "").trim(); if (v) p.set(k, v); }
   for (const k of ["from", "to"]) { const v = f.get(k); if (v) p.set(k, new Date(v).toISOString()); }
   if (f.get("failed")) p.set("failed", "1");
@@ -31,6 +35,7 @@ function syncUrl() {
 function restoreFromUrl() {
   const p = new URLSearchParams(location.search), f = $("filters");
   for (const k of ["q", "source"]) if (p.get(k)) f.elements[k].value = p.get(k);
+  if (p.get("oven") && f.elements.oven) f.elements.oven.value = p.get("oven");
   const local = (iso) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
   for (const k of ["from", "to"]) if (p.get(k)) f.elements[k].value = local(p.get(k));
   if (p.get("failed")) f.elements.failed.checked = true;
@@ -52,6 +57,7 @@ async function load() {
   let d;
   try { d = await get("/api/v1/events?" + params()); }
   catch (e) { $("rows").replaceChildren(row1(e.message, "err")); return; }
+  ovenNames = d.ovens || ovenNames;
   const c = d.counts || {};
   $("c_all").textContent = (c.info || 0) + (c.warning || 0) + (c.alarm || 0);
   ["alarm", "warning", "info"].forEach((s) => { $("c_" + s).textContent = c[s] || 0; });
@@ -76,11 +82,13 @@ async function load() {
     if (runId && String(e.action).startsWith("run_")) {
       ev.append(Object.assign(document.createElement("a"), { href: "/runs/" + runId, textContent: describeEvent(e) }));
     } else ev.textContent = describeEvent(e);
+    const oven = e.oven_id == null ? "–" : (ovenNames[e.oven_id] || `Oven ${e.oven_id} (removed)`);
     tr.append(cell(t.toLocaleString([], { dateStyle: "short", timeStyle: "medium" }), "nowrap"), sev,
+      ...(MULTI ? [cell(oven, e.oven_id == null ? "muted nowrap" : "nowrap")] : []),
       cell(CAT_LABEL[e.category] || e.category || "", "muted"), ev, cell(e.source, "muted nowrap"));
     const det = document.createElement("tr");
     det.className = "detail"; det.hidden = !open.has(e.id);
-    const td = document.createElement("td"); td.colSpan = 5;
+    const td = document.createElement("td"); td.colSpan = COLS;
     td.append(Object.assign(document.createElement("pre"), { textContent: `${e.action}  #${e.id}\n${detailText(e)}` }));
     det.append(td);
     const toggle = (evt) => {
@@ -95,7 +103,7 @@ async function load() {
 }
 function row1(text, cls) {
   const tr = document.createElement("tr"), td = document.createElement("td");
-  td.colSpan = 5; td.className = cls; td.textContent = text; tr.append(td); return tr;
+  td.colSpan = COLS; td.className = cls; td.textContent = text; tr.append(td); return tr;
 }
 
 const reload = () => { offset = 0; newestId = null; load(); };

@@ -3,6 +3,33 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.0.0] - 2026-11-27
+
+### Added
+- **Several ovens on one RS-485 bus.** Each Protocol 3 has its own Modbus address; port, baud and parity are shared.
+  - **Settings › Ovens on the bus**: add, rename, re-address, enable/disable, reorder and remove ovens; **Test** an
+    address; **Scan bus** for controllers (with an *Add* button). Applied live; stored in `.env` as `OVENS`.
+  - **Dashboard**: ovens overview with a card per oven (PV, SP, power, mode, current run and label, alarm flags,
+    2-hour trend); click through to the full per-oven dashboard at `/oven/<id>`, with pills to switch ovens.
+    With one oven the Dashboard is unchanged.
+  - **Profiles**: oven selector; reads, writes, backups and restores go to the selected oven. Restoring one oven's
+    backup onto another copies its profiles.
+  - **Runs / Events**: *Oven* filter (or all) and an Oven column; CSV exports name the oven.
+  - **API**: `?oven=<id>` or `"oven": <id>` on status, telemetry, control, profile and current-run calls (default
+    oven 1, so 2.x clients keep working); `GET /api/v1/ovens` overview; `/health` reports `ovens` and `ovens_ok`;
+    `/settings/ovens` (GET/PUT), `/settings/ovens/test`, `/settings/ovens/scan`.
+  - `tools/virtual_controller.py` answers several addresses (`… 19200 N 1,2,3`), each its own simulated oven.
+  - `python -m app.tools test-connection [address]`.
+
+### Changed
+- One poll loop reads the enabled ovens in turn over one shared, locked serial port. A silent oven is retried with
+  growing gaps (up to 30 s) so it does not slow the others, and a no-answer error no longer closes the shared port
+  (only real port errors reopen it).
+- Database: `oven_id` on telemetry, runs, events (NULL for events not about one oven) and profile backups;
+  next-run labels are kept per oven. **Upgrade from 2.x is automatic**: existing rows become oven 1.
+- Settings: the serial section is now "RS-485 bus"; *Modbus address* moved to the Ovens list, and *Test connection* /
+  *Auto-detect* ask which oven to use.
+
 ## [2.2.0] - 2026-11-26
 
 ### Changed

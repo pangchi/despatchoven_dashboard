@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ovens · Protocol 3 Monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+{% with active='dashboard', status='full' %}{% include "_header.html" %}{% endwith %}
+<main>
+  <section class="ovengrid" id="grid" aria-live="polite">
+    {% for o in ovens %}
+    <a class="card ovencard{% if not o.enabled %} disabled{% endif %}" id="oven-{{ o.id }}" data-id="{{ o.id }}"
+       href="{{ url_for('web.oven_page', oven_id=o.id) }}">
+      <div class="oc-hdr">
+        <span class="dot" aria-hidden="true"></span>
+        <h2>{{ o.name }}</h2>
+        <span class="muted small">#{{ o.address }}</span>
+        <span class="tag oc-state">{% if o.enabled %}connecting…{% else %}disabled{% endif %}</span>
+      </div>
+      <div class="oc-main">
+        <div class="oc-pv"><span class="oc-val">–</span><span class="oc-units"></span></div>
+        <dl class="oc-kv">
+          <dt>SP</dt><dd class="oc-sp">–</dd>
+          <dt>Power</dt><dd class="oc-pw">–</dd>
+        </dl>
+      </div>
+      <div class="meter"><i class="oc-bar"></i></div>
+      <div class="oc-mode small">–</div>
+      <div class="oc-run muted small">–</div>
+      <div class="oc-flags"></div>
+      <canvas class="oc-chart" aria-label="Last 2 hours: PV, SP, high-limit PV and power"></canvas>
+    </a>
+    {% endfor %}
+  </section>
+  <p class="muted small">Click an oven for its full dashboard and controls. Trends show the last 2 hours. Add, rename or re-address ovens in <a href="{{ url_for('web.settings_page') }}">Settings › Ovens</a>.</p>
+  <section class="card">
+    <div class="card-hdr"><h2>Recent events – all ovens</h2><a class="btn small" href="{{ url_for('web.events_page') }}">Event log →</a></div>
+    <div class="events" id="events"></div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='chart.js') }}"></script>
+<script src="{{ url_for('static', filename='overview.js') }}"></script>
+</body>
+</html>

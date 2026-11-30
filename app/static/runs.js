@@ -13,6 +13,10 @@ async function get(path) {
 const td = (text, cls) => Object.assign(document.createElement("td"), { textContent: text ?? "–", className: cls || "" });
 const n1 = (v) => (v == null ? "–" : Number(v).toFixed(1));
 
+const MULTI = !!document.body.dataset.multi, COLS = MULTI ? 11 : 10;
+{ const o = new URLSearchParams(location.search).get("oven"), sel = $("filters").elements.oven;
+  if (o && sel) sel.value = o; }
+
 function query() {
   const f = new FormData($("filters")), p = new URLSearchParams();
   for (const [k, v] of f.entries()) if (String(v).trim() !== "") p.set(k, String(v).trim());
@@ -28,13 +32,13 @@ function query() {
 async function load() {
   let d;
   try { d = await get("/api/v1/runs?" + query()); }
-  catch (e) { $("rows").replaceChildren(Object.assign(document.createElement("tr"), { innerHTML: `<td colspan="10" class="err"></td>` })); $("rows").querySelector("td").textContent = e.message; return; }
+  catch (e) { $("rows").replaceChildren(Object.assign(document.createElement("tr"), { innerHTML: `<td colspan="${COLS}" class="err"></td>` })); $("rows").querySelector("td").textContent = e.message; return; }
   total = d.total;
   $("count").textContent = `${total} run${total === 1 ? "" : "s"}`;
   $("page").textContent = total ? `${offset + 1}–${Math.min(offset + PAGE, total)} of ${total}` : "";
   $("prev").disabled = offset === 0; $("next").disabled = offset + PAGE >= total;
   if (!d.runs.length) {
-    const tr = document.createElement("tr"); tr.append(td("No runs match these filters.", "muted")); tr.firstChild.colSpan = 10;
+    const tr = document.createElement("tr"); tr.append(td("No runs match these filters.", "muted")); tr.firstChild.colSpan = COLS;
     $("rows").replaceChildren(tr); return;
   }
   $("rows").replaceChildren(...d.runs.map((r) => {
@@ -53,7 +57,7 @@ async function load() {
     if (s.sensor_break) flags.push("TC open");
     if (r.resumed) flags.push(`gap×${r.resumed}`);
     if (r.end_approx) flags.push("end≈");
-    tr.append(td(r.id, "num"), td(started.toLocaleString([], { dateStyle: "short", timeStyle: "short" })),
+    tr.append(td(r.id, "num"), ...(MULTI ? [td(r.oven_name || "", "nowrap")] : []), td(started.toLocaleString([], { dateStyle: "short", timeStyle: "short" })),
       td(fmtDur(dur) + (r.ended_at ? "" : "…")), td(runTitle(r)), td(r.label || "", "label"), res,
       td(n1(s.pv_max), "num"), td(n1(s.max_over_sp), "num"), td(flags.join(" · "), flags.some((f) => /HL|TC/.test(f)) ? "err" : "muted"),
       td(r.started_by || "", "muted"));

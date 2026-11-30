@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 COLUMNS = ["ts", "state", "pv", "sp", "hl_pv", "power", "current_mode", "manual_status", "timer_status",
            "profile_status", "selected_profile", "active_segment", "segment_type", "relay_bits",
-           "alarm_bits", "hl_status", "sensor_break", "run_id"]
+           "alarm_bits", "hl_status", "sensor_break", "run_id", "oven_id"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS telemetry (
@@ -51,6 +51,22 @@ CREATE TABLE IF NOT EXISTS events (
     ok      boolean NOT NULL DEFAULT true
 );
 CREATE INDEX IF NOT EXISTS events_ts_idx ON events (ts);
+"""
+
+# 3.0: several ovens. Rows written before the upgrade belong to oven 1.
+OVENS_SCHEMA = """
+ALTER TABLE telemetry ADD COLUMN IF NOT EXISTS oven_id smallint NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS telemetry_oven_ts_idx ON telemetry (oven_id, ts);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'events' AND column_name = 'oven_id') THEN
+        ALTER TABLE events ADD COLUMN oven_id smallint;      -- NULL: not about one oven (sign-ins, settings...)
+        UPDATE events SET oven_id = 1 WHERE category IN ('control', 'process', 'run')
+            OR action IN ('comm_lost', 'comm_restored');
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS events_oven_ts_idx ON events (oven_id, ts);
 """
 
 
@@ -107,6 +123,7 @@ class Database:
             cur.execute(EVENTS_SCHEMA)
             cur.execute(LOCKOUT_SCHEMA)
             cur.execute(PROFILES_SCHEMA)
+            cur.execute(OVENS_SCHEMA)
         self.ensure_partitions()
 
     # ---------- partitions ----------
@@ -158,14 +175,15 @@ class Database:
         with self._conn() as conn, conn.cursor() as cur:
             cur.execute(f"INSERT INTO telemetry ({','.join(COLUMNS)}) VALUES ({','.join(['%s'] * len(COLUMNS))})", vals)
 
-    def log_event(self, source, action, detail=None, ok=True, severity=None, category=None):
+    def log_event(self, source, action, detail=None, ok=True, severity=None, category=None, oven_id=None):
         from .events import classify
         category, severity = classify(action, ok, category, severity)
         try:
             with self._conn() as conn, conn.cursor() as cur:
-                cur.execute("INSERT INTO events (source, action, detail, ok, category, severity) VALUES (%s,%s,%s,%s,%s,%s)",
+                cur.execute("INSERT INTO events (source, action, detail, ok, category, severity, oven_id) "
+                            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
                             (source, action, json.dumps(detail, default=str) if detail is not None else None, ok,
-                             category, severity))
+                             category, severity, oven_id))
         except Exception:
             log.exception("failed to log event %s", action)
 
@@ -175,15 +193,16 @@ class Database:
             return cur.rowcount
 
     # ---------- reads ----------
-    def telemetry(self, start, end, max_points=2000):
-        """Return rows between start/end, averaged into buckets if there are too many."""
+    def telemetry(self, start, end, max_points=2000, oven_id=1):
+        """Return one oven's rows between start/end, averaged into buckets if there are too many."""
         span = max((end - start).total_seconds(), 1)
         with self._conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT count(*) AS n FROM telemetry WHERE ts BETWEEN %s AND %s", (start, end))
+            cur.execute("SELECT count(*) AS n FROM telemetry WHERE oven_id = %s AND ts BETWEEN %s AND %s",
+                        (oven_id, start, end))
             n = cur.fetchone()["n"]
             if n <= max_points:
-                cur.execute(f"SELECT {','.join(COLUMNS)} FROM telemetry WHERE ts BETWEEN %s AND %s ORDER BY ts",
-                            (start, end))
+                cur.execute(f"SELECT {','.join(COLUMNS)} FROM telemetry WHERE oven_id = %s AND ts BETWEEN %s AND %s "
+                            "ORDER BY ts", (oven_id, start, end))
             else:
                 bucket = max(1, int(span / max_points))
                 cur.execute("""
@@ -191,8 +210,8 @@ class Database:
                            avg(pv)::real AS pv, avg(sp)::real AS sp, avg(hl_pv)::real AS hl_pv,
                            avg(power)::real AS power, max(alarm_bits) AS alarm_bits,
                            max(hl_status) AS hl_status, count(*) AS samples
-                    FROM telemetry WHERE ts BETWEEN %s AND %s
-                    GROUP BY 1 ORDER BY 1""", (bucket, start, end))
+                    FROM telemetry WHERE oven_id = %s AND ts BETWEEN %s AND %s
+                    GROUP BY 1 ORDER BY 1""", (bucket, oven_id, start, end))
             return cur.fetchall()
 
     def events(self, limit=100, start=None, end=None):

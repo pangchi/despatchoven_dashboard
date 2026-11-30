@@ -8,6 +8,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from . import profile_proto as P
 from .auth import api_auth, session_api
 from .controller import ControllerError
+from .ovens import OvenNotFound, request_oven, slug
 from .profiles import ProfileBusy, ValidationFailed, export_document, normalise, parse_document, validate
 
 bp = Blueprint("profiles_api", __name__, url_prefix="/api/v1/profiles")
@@ -15,6 +16,10 @@ bp = Blueprint("profiles_api", __name__, url_prefix="/api/v1/profiles")
 
 def _svc():
     return current_app.extensions["p3"]
+
+
+def _oven():
+    return request_oven(_svc())
 
 
 def _version():
@@ -39,6 +44,11 @@ def _device(e):
     return jsonify(error=f"controller: {e}"), 502
 
 
+@bp.errorhandler(OvenNotFound)
+def _no_oven(e):
+    return jsonify(error=str(e)), 404
+
+
 @bp.errorhandler(ValueError)
 def _bad(e):
     return jsonify(error=str(e)), 400
@@ -53,31 +63,30 @@ def _number(n):
 @bp.get("")
 @api_auth
 def directory():
-    svc = _svc()
-    d = svc.profiles.directory()
-    lo, hi = svc.profiles.limits()
+    svc, o = _svc(), _oven()
+    d = o.profiles.directory()
+    lo, hi = o.profiles.limits()
     user = getattr(g, "user", None)
-    d.update(write_enabled=svc.cfg.PROFILE_WRITE_ENABLED, running=svc.profiles.running(),
+    d.update(write_enabled=svc.cfg.PROFILE_WRITE_ENABLED, running=o.profiles.running(),
              can_write=bool(user and user.get("kind") == "password"),
-             sp_min=lo, sp_max=hi, units=(svc.controller.info or {}).get("units_label", ""),
-             selected=(svc.poller.latest or {}).get("selected_profile"))
+             sp_min=lo, sp_max=hi, units=(o.ctl.info or {}).get("units_label", ""),
+             selected=(o.mon.latest or {}).get("selected_profile"), oven=o.spec())
     return jsonify(d)
 
 
 @bp.get("/<int:number>")
 @api_auth
 def read(number):
-    return jsonify(_svc().profiles.read(_number(number)))
+    return jsonify(_oven().profiles.read(_number(number)))
 
 
 @bp.post("/validate")
 @api_auth
 def check():
-    svc = _svc()
     body = request.get_json(silent=True) or {}
     number = _number(int(body.get("number", 0)))
     p = normalise(body.get("profile") or {})
-    lo, hi = svc.profiles.limits()
+    lo, hi = _oven().profiles.limits()
     used = body.get("existing")
     existing = set(int(x) for x in used) if isinstance(used, list) else None
     free = body.get("free_segments")
@@ -91,29 +100,30 @@ def save(number):
     if not isinstance(body.get("profile"), dict):
         raise ValueError("send {\"profile\": {...}}")
     reason = body.get("reason") if body.get("reason") in ("edit", "create", "copy", "restore") else "edit"
-    return jsonify(_svc().profiles.save(_number(number), body["profile"], g.actor, reason))
+    return jsonify(_oven().profiles.save(_number(number), body["profile"], g.actor, reason))
 
 
 @bp.delete("/<int:number>")
 @session_api
 def delete(number):
-    return jsonify(_svc().profiles.delete(_number(number), g.actor))
+    return jsonify(_oven().profiles.delete(_number(number), g.actor))
 
 
 @bp.get("/export")
 @api_auth
 def export():
     """Read every profile from the controller and download them as one JSON file (also kept as a backup)."""
-    svc = _svc()
-    profiles = svc.profiles.read_all()
+    o = _oven()
+    profiles = o.profiles.read_all()
     bid = None
     try:
-        bid = svc.profiles.store_backup(profiles, g.actor, "manual")
-        svc.db.log_event(g.actor, "profile_backup", {"profiles": len(profiles), "backup": bid})
+        bid = o.profiles.store_backup(profiles, g.actor, "manual")
+        o.db.log_event(g.actor, "profile_backup", {"profiles": len(profiles), "backup": bid})
     except Exception:
         pass
-    doc = export_document(profiles, _version(), note=f"backup #{bid}" if bid else None)
-    name = f"protocol3-profiles_{datetime.now():%Y%m%d-%H%M}.json"
+    doc = export_document(profiles, _version(), note=f"{o.name}, backup #{bid}" if bid else o.name)
+    doc["oven"] = o.name
+    name = f"protocol3-profiles_{slug(o.name)}_{datetime.now():%Y%m%d-%H%M}.json"
     return Response(json.dumps(doc, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -121,16 +131,20 @@ def export():
 @bp.get("/backups")
 @api_auth
 def backups():
-    return jsonify(backups=_svc().profiles.list_backups())
+    return jsonify(backups=_oven().profiles.list_backups())
 
 
 @bp.get("/backups/<int:bid>")
 @api_auth
 def backup_file(bid):
-    b = _svc().profiles.get_backup(bid)
+    svc = _svc()
+    b = _oven().profiles.get_backup(bid)
     if not b:
         return jsonify(error="backup not found"), 404
-    doc = export_document(b["profiles"], _version(), note=f"backup #{bid} ({b['reason']}, {b['ts']:%Y-%m-%d %H:%M})")
+    src = svc.ovens.names().get(b["oven_id"], f"oven {b['oven_id']}")
+    doc = export_document(b["profiles"], _version(),
+                          note=f"{src}, backup #{bid} ({b['reason']}, {b['ts']:%Y-%m-%d %H:%M})")
+    doc["oven"] = src
     return Response(json.dumps(doc, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": f'attachment; filename="protocol3-backup-{bid}.json"'})
 
@@ -140,7 +154,7 @@ def backup_file(bid):
 def restore():
     """Write profiles from a backup/export file. Body: {"document": {...}, "numbers": [optional subset],
     "target": optional number when restoring a single profile under another number}."""
-    svc = _svc()
+    o = request_oven(_svc(), required_enabled=True)
     body = request.get_json(silent=True) or {}
     items = parse_document(body.get("document"))
     wanted = body.get("numbers")
@@ -156,7 +170,7 @@ def restore():
     results = []
     for p in items:
         try:
-            r = svc.profiles.save(p["number"], p, g.actor, "restore")
+            r = o.profiles.save(p["number"], p, g.actor, "restore")
             results.append({"number": p["number"], "name": p["name"], "ok": True, "verified": r["verified"],
                             "warnings": r["warnings"]})
         except ValidationFailed as e:
@@ -165,6 +179,6 @@ def restore():
             results.append({"number": p["number"], "name": p["name"], "ok": False, "error": str(e)})
             if isinstance(e, ProfileBusy):
                 break
-    svc.db.log_event(g.actor, "profile_restored", {"results": [{k: r[k] for k in ("number", "ok")} for r in results]},
+    o.db.log_event(g.actor, "profile_restored", {"results": [{k: r[k] for k in ("number", "ok")} for r in results]},
                      ok=all(r["ok"] for r in results))
     return jsonify(results=results)

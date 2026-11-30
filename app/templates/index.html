@@ -2,13 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Protocol 3 Monitor</title>
+<title>{% if multi_oven %}{{ oven.name }} · {% endif %}Protocol 3 Monitor</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-oven="{{ oven.id }}">
 {% with active='dashboard', status='full' %}{% include "_header.html" %}{% endwith %}
 
 <main>
+  {% if multi_oven %}
+  <nav class="ovenbar" aria-label="Ovens">
+    <a class="crumb" href="{{ url_for('web.index') }}">← All ovens</a>
+    <h1 class="ovenname">{{ oven.name }}</h1>
+    <span class="muted small">Modbus address {{ oven.address }}</span>
+    <span class="ovenpills">
+      {% for o in ovens %}<a href="{{ url_for('web.oven_page', oven_id=o.id) }}" class="pill{% if o.id == oven.id %} on{% endif %}{% if not o.enabled %} off{% endif %}"{% if o.id == oven.id %} aria-current="page"{% endif %}>{{ o.name }}</a>{% endfor %}
+    </span>
+  </nav>
+  {% endif %}
+  {% if not oven.enabled %}<p class="banner warn">{{ oven.name }} is disabled in Settings &gt; Ovens – it is not being read. History is still shown.</p>{% endif %}
   <section class="tiles">
     <div class="tile big"><div class="lbl">Process value</div><div class="val" id="pv">–</div></div>
     <div class="tile"><div class="lbl">Setpoint</div><div class="val" id="sp">–</div></div>
@@ -31,7 +42,7 @@
         <input id="runlabel" maxlength="100" placeholder="lot / batch / job no.">
         <button class="btn" type="submit">Set</button>
       </form>
-      <a class="btn small" id="runlink" href="{{ url_for('web.runs_page') }}">All runs →</a>
+      <a class="btn small" id="runlink" href="{{ url_for('web.runs_page', oven=oven.id) }}">All runs →</a>
     </div>
   </section>
 
@@ -50,7 +61,7 @@
   <section class="grid2">
     <div class="card">
       <h2>Control</h2>
-      <p class="viewonly-note">View only from this network. <a href="{{ url_for('web.login', next='/') }}">Sign in</a> to control the oven.</p>
+      <p class="viewonly-note">View only from this network. <a href="{{ url_for('web.login', next=request.path) }}">Sign in</a> to control the oven.</p>
       <div class="control-only">
       {% if not cfg.CONTROL_ENABLED %}<p class="err">Remote control is disabled (CONTROL_ENABLED=false).</p>{% endif %}
       <div class="row">
@@ -102,7 +113,7 @@
     <div class="card">
       <h2>System</h2>
       <dl class="kv" id="sys"></dl>
-      <div class="card-hdr"><h2>Recent events</h2><a class="btn small" href="{{ url_for('web.events_page') }}">Event log →</a></div>
+      <div class="card-hdr"><h2>Recent events</h2><a class="btn small" href="{{ url_for('web.events_page', oven=oven.id) }}">Event log →</a></div>
       <div class="events" id="events"></div>
     </div>
   </section>

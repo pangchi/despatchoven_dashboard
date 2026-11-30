@@ -1,20 +1,22 @@
 "use strict";
 /* Shared trend chart (no library). rows: [{t, pv, sp, hl, pw, seg?, held?}], t in ms.
-   opts.segments: shade alternating profile segments and label them. */
+   opts.segments: shade alternating profile segments and label them.
+   opts.mini: sparkline for the ovens overview (no axes or labels). */
 function drawChart(cv, rows, t0, t1, opts = {}) {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = opts.height || 300;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px";
   const c = cv.getContext("2d"); c.scale(dpr, dpr);
   const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
-  const L = 48, R = 40, T = opts.segments ? 22 : 10, B = 24, pw = W - L - R, ph = H - T - B;
+  const L = opts.mini ? 2 : 48, R = opts.mini ? 2 : 40, T = opts.mini ? 4 : (opts.segments ? 22 : 10),
+    B = opts.mini ? 4 : 24, pw = W - L - R, ph = H - T - B;
   c.clearRect(0, 0, W, H);
   c.font = "11px system-ui"; c.fillStyle = col("--muted"); c.strokeStyle = col("--line"); c.lineWidth = 1;
   if (t1 <= t0) t1 = t0 + 1000;
 
   let lo = Infinity, hi = -Infinity;
   rows.forEach((r) => [r.pv, r.sp, r.hl].forEach((v) => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
-  if (!isFinite(lo)) { c.fillText(opts.empty || "No data in this range yet", L + 10, T + 20); return; }
+  if (!isFinite(lo)) { c.fillText(opts.empty || "No data in this range yet", L + (opts.mini ? 4 : 10), T + (opts.mini ? 14 : 20)); return; }
   const pad = Math.max(2, (hi - lo) * 0.08); lo -= pad; hi += pad;
   const x = (t) => L + (t - t0) / (t1 - t0) * pw, y = (v) => T + (1 - (v - lo) / (hi - lo)) * ph;
   const yp = (v) => T + (1 - v / 100) * ph;
@@ -36,7 +38,7 @@ function drawChart(cv, rows, t0, t1, opts = {}) {
     c.fillStyle = col("--muted");
   }
 
-  for (let i = 0; i <= 5; i++) {
+  for (let i = 0; i <= 5 && !opts.mini; i++) {
     const v = lo + (hi - lo) * i / 5, yy = y(v);
     c.beginPath(); c.moveTo(L, yy); c.lineTo(L + pw, yy); c.stroke();
     c.textAlign = "right"; c.fillText(v.toFixed(0), L - 6, yy + 4);
@@ -44,7 +46,7 @@ function drawChart(cv, rows, t0, t1, opts = {}) {
   }
   c.textAlign = "center";
   const span = t1 - t0;
-  for (let i = 0; i <= 6; i++) {
+  for (let i = 0; i <= 6 && !opts.mini; i++) {
     const t = t0 + span * i / 6, d = new Date(t);
     let s;
     if (opts.elapsed) {                       // run pages: time since start
@@ -117,7 +119,11 @@ function describeEvent(e) {
     relay: () => `Relay ${d.relay} ${d.on ? "on" : "off"}${fail}`,
     set_high_limit: () => `High limit → ${d.value}${fail}`,
     settings_saved: () => `Settings changed: ${Object.keys(d).join(", ")}`,
-    settings_test_serial: () => `Connection test ${d.port} @ ${d.baud}: ${d.ok ? "OK" : "no answer"}`,
+    settings_test_serial: () => `Connection test ${d.port} @ ${d.baud}${d.address ? ", address " + d.address : ""}: ${d.ok ? "OK" : "no answer"}`,
+    settings_test_oven: () => `Oven test at address ${d.address}: ${d.ok ? "OK" : "no answer"}`,
+    settings_scan_bus: () => `Bus scan ${d.from}–${d.to}: ${(d.found || []).length ? "found " + d.found.join(", ") : "nothing found"}`,
+    settings_ovens: () => "Ovens changed" + [["added", d.added], ["removed", d.removed], ["changed", d.changed]]
+      .filter(([, v]) => v && v.length).map(([k, v]) => ` · ${k} ${v.join(", ")}`).join(""),
     settings_detect_serial: () => d.found ? `Auto-detect: found ${d.SERIAL_BAUD} baud, parity ${d.SERIAL_PARITY}` : `Auto-detect: no answer (${d.tried} tried)`,
     login: () => `Signed in from ${d.ip}`,
     logout: () => `Signed out from ${d.ip}`,
@@ -137,7 +143,7 @@ function describeEvent(e) {
     local_access: () => `Dashboard used without password from ${d.ip} (trusted network, ${d.level === "view" ? "view only" : "full control"})`,
     api_locked: () => `API KEYS LOCKED for ${d.minutes} min from ${d.ip} (lock #${d.level})`,
     startup: () => `Monitor started – v${d.version}, port ${d.port}`,
-    comm_lost: () => `Controller communication lost${d.error ? ": " + d.error : ""}`,
+    comm_lost: () => `Communication lost${d.error ? ": " + d.error : ""}`,
     comm_restored: () => "Controller communication restored",
     db_connected: () => "Database connected",
     purge: () => `Purged ${(d.dropped || []).length} day(s) of old telemetry (disk ${n(d.disk_pct_after)} %)`,
@@ -154,7 +160,8 @@ function eventRow(e, opts = {}) {
   const time = opts.timeOnly ? t.toLocaleTimeString() : t.toLocaleString([], { dateStyle: "short", timeStyle: "medium" });
   const dot = Object.assign(document.createElement("span"), { className: "sevdot " + (e.severity || "info"), title: e.severity || "" });
   const txt = document.createElement("span");
-  txt.textContent = `${time} · ${describeEvent(e)}`;
+  const oven = opts.ovens && e.oven_id != null ? (opts.ovens[e.oven_id] || `Oven ${e.oven_id}`) + " · " : "";
+  txt.textContent = `${time} · ${oven}${describeEvent(e)}`;
   const src = Object.assign(document.createElement("span"), { className: "src", textContent: e.source });
   div.append(dot, txt, src);
   return div;

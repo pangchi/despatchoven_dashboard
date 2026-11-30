@@ -5,7 +5,7 @@
 <title>Protocol 3 Monitor · Run {{ run_id }}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body data-run="{{ run_id }}" class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+<body data-multi="{{ 1 if multi_oven else '' }}" data-run="{{ run_id }}" class="{% if who and who.level == 'view' %}viewonly{% endif %}">
 {% with active='runs', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <section class="runhead">

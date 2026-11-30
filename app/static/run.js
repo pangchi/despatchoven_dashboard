@@ -33,7 +33,8 @@ async function load() {
   const dur = ended ? (ended - started) / 1000 : (Date.now() - started) / 1000;
 
   $("title").textContent = `Run #${run.id} · ${runTitle(run)}` + (run.label ? ` · ${run.label}` : "");
-  $("subtitle").textContent = `${started.toLocaleString()}` + (ended ? ` → ${ended.toLocaleString()}` : " → running") +
+  $("subtitle").textContent = (document.body.dataset.multi && run.oven_name ? run.oven_name + " · " : "") +
+    `${started.toLocaleString()}` + (ended ? ` → ${ended.toLocaleString()}` : " → running") +
     ` · started by ${run.started_by || "?"}`;
   document.title = `Run ${run.id}` + (run.label ? ` · ${run.label}` : "");
 
@@ -72,6 +73,7 @@ async function load() {
 async function loadEvents(start, end) {
   try {
     const p = new URLSearchParams({ limit: 200, from: new Date(+start - 60000).toISOString() });
+    if (run && run.oven_id != null) p.set("oven", run.oven_id);
     if (end) p.set("to", new Date(+end + 60000).toISOString());
     const { events } = await call("/api/v1/events?" + p);
     $("events").replaceChildren(...(events.length ? events.reverse().map((e) => eventRow(e, { timeOnly: true })) : [Object.assign(document.createElement("span"), { className: "muted", textContent: "No events." })]));

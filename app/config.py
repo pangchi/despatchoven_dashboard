@@ -67,7 +67,10 @@ class Config:
         self.SERIAL_PARITY = os.getenv("SERIAL_PARITY", "N").upper()[:1]  # N/E/O
         self.SERIAL_STOPBITS = _int("SERIAL_STOPBITS", 1)
         self.SERIAL_TIMEOUT = _float("SERIAL_TIMEOUT", 0.5)
-        self.MODBUS_ADDRESS = _int("MODBUS_ADDRESS", 1)
+        self.MODBUS_ADDRESS = _int("MODBUS_ADDRESS", 1)     # 2.x single oven; 3.0 seeds Oven 1 from it
+        # Ovens on the bus (JSON list of {id, name, address, enabled}); blank = one oven at MODBUS_ADDRESS.
+        # Edited in Settings > Ovens.
+        self.OVENS = os.getenv("OVENS", "").strip()
         self.MODBUS_RETRIES = _int("MODBUS_RETRIES", 2)
 
         # --- Sampling ---

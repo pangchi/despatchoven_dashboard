@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS profile_backups (
     profiles  jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS profile_backups_ts_idx ON profile_backups (ts DESC);
+ALTER TABLE profile_backups ADD COLUMN IF NOT EXISTS oven_id smallint NOT NULL DEFAULT 1;   -- 3.0
 """
 KEEP_BACKUPS = 500
 NAME_RE = re.compile(r"^[A-Za-z0-9 ._+\-]{1,8}$")
@@ -192,7 +193,7 @@ def _refusal(data, prefix=""):
 # ---------------------------------------------------------------- service
 class ProfileService:
     def __init__(self, svc):
-        self.svc = svc                           # Services: controller (may be swapped), db, cfg, poller
+        self.svc = svc                           # the Oven: controller (may be swapped), db, cfg, poller (monitor)
         self.lock = threading.Lock()
         self._base = {}                          # id(controller) -> segment numbering base (0 or 1)
         self._rs_qty = {}                        # id(controller) -> RS read quantity that works (12 or 11)
@@ -373,26 +374,33 @@ class ProfileService:
             return {"deleted": number, "backup": backup_id}
 
     # ---------- backups ----------
+    @property
+    def oven_id(self):
+        return getattr(self.svc, "id", 1)
+
     def store_backup(self, profiles, actor, reason):
         profiles = [p for p in profiles if p]
         with self.svc.db._conn() as conn, conn.cursor() as cur:
-            cur.execute("INSERT INTO profile_backups (source, reason, numbers, profiles) VALUES (%s,%s,%s,%s) RETURNING id",
-                        (actor, reason, [p["number"] for p in profiles], psycopg2.extras.Json(profiles)))
+            cur.execute("INSERT INTO profile_backups (oven_id, source, reason, numbers, profiles) "
+                        "VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                        (self.oven_id, actor, reason, [p["number"] for p in profiles], psycopg2.extras.Json(profiles)))
             bid = cur.fetchone()[0]
-            cur.execute("DELETE FROM profile_backups WHERE id <= (SELECT id FROM profile_backups ORDER BY id DESC "
-                        "OFFSET %s LIMIT 1)", (KEEP_BACKUPS,))
+            cur.execute("DELETE FROM profile_backups WHERE oven_id = %s AND id <= (SELECT id FROM profile_backups "
+                        "WHERE oven_id = %s ORDER BY id DESC OFFSET %s LIMIT 1)",
+                        (self.oven_id, self.oven_id, KEEP_BACKUPS))
         return bid
 
     def list_backups(self, limit=100):
         with self.svc.db._conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT id, ts, source, reason, numbers, jsonb_array_length(profiles) AS count, "
+            cur.execute("SELECT id, oven_id, ts, source, reason, numbers, jsonb_array_length(profiles) AS count, "
                         "(SELECT string_agg(x->>'name', ', ') FROM jsonb_array_elements(profiles) x) AS names "
-                        "FROM profile_backups ORDER BY id DESC LIMIT %s", (limit,))
+                        "FROM profile_backups WHERE oven_id = %s ORDER BY id DESC LIMIT %s", (self.oven_id, limit))
             return cur.fetchall()
 
     def get_backup(self, bid):
+        """Any oven's backup (restoring one oven's backup onto another copies its profiles)."""
         with self.svc.db._conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT id, ts, source, reason, profiles FROM profile_backups WHERE id = %s", (bid,))
+            cur.execute("SELECT id, oven_id, ts, source, reason, profiles FROM profile_backups WHERE id = %s", (bid,))
             return cur.fetchone()
 
 

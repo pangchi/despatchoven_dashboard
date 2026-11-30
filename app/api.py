@@ -7,6 +7,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from . import registers as R
 from .auth import api_auth
 from .controller import ControllerError
+from .ovens import OvenNotFound, oven_filter, request_oven
 from .purge import disk_usage, run_purge
 
 log = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ def _label(data):
 
 
 def _note_start(label):
-    _svc().runs.note_start(g.actor, label)
+    g.oven.runs.note_start(g.actor, label)
 
 
 def _choice(data, key, options):
@@ -75,22 +76,23 @@ def _command(action, detail, fn):
     cfg = svc.cfg
     if not cfg.CONTROL_ENABLED:
         return jsonify(error="remote control disabled (CONTROL_ENABLED=false)"), 403
+    oven = g.oven = request_oven(svc, required_enabled=True)
     # mark before writing, so the poller does not log this change again as a front-panel change
     kind = {"set_setpoint": "setpoint", "set_mode": "mode", "profile": "profile"}.get(action)
     if kind:
-        svc.poller.detector.note_remote(kind)
+        oven.detector.note_remote(kind)
     try:
-        result = fn(svc.controller)
+        result = fn(oven.ctl)
     except BadRequest as e:
-        svc.db.log_event(g.actor, action, {**detail, "error": str(e)}, ok=False)
+        oven.db.log_event(g.actor, action, {**detail, "error": str(e)}, ok=False)
         return jsonify(error=str(e)), 400
     except ControllerError as e:
-        svc.db.log_event(g.actor, action, {**detail, "error": str(e)}, ok=False)
-        return jsonify(error=f"controller: {e}"), 502
-    svc.db.log_event(g.actor, action, {**detail, "result": result})
-    svc.poller.request_log()
-    log.info("%s %s %s -> %s", g.actor, action, detail, result)
-    return jsonify(ok=True, action=action, result=result)
+        oven.db.log_event(g.actor, action, {**detail, "error": str(e)}, ok=False)
+        return jsonify(error=f"{oven.name}: controller: {e}"), 502
+    oven.db.log_event(g.actor, action, {**detail, "result": result})
+    oven.mon.request_log()
+    log.info("%s %s %s %s -> %s", g.actor, oven.name, action, detail, result)
+    return jsonify(ok=True, action=action, result=result, oven=oven.id)
 
 
 @bp.errorhandler(BadRequest)
@@ -98,17 +100,54 @@ def _bad(e):
     return jsonify(error=str(e)), 400
 
 
+@bp.errorhandler(OvenNotFound)
+def _no_oven(e):
+    return jsonify(error=str(e)), 404
+
+
 # ---------------- read ----------------
 @bp.get("/health")
 def health():
-    st = _svc().poller.status()
-    return jsonify(ok=st["comm_ok"] and st["db_ok"], comm_ok=st["comm_ok"], db_ok=st["db_ok"], version=_version())
+    svc = _svc()
+    ovens = svc.ovens.enabled()
+    comm = {o.id: o.mon.comm_ok for o in ovens}
+    db_ok = svc.poller.db_ok
+    return jsonify(ok=all(comm.values()) and db_ok, comm_ok=all(comm.values()), db_ok=db_ok,
+                   ovens_ok=sum(comm.values()), ovens=len(comm), version=_version())
 
 
 @bp.get("/status")
 @api_auth
 def status():
-    return jsonify({**_svc().poller.status(), "version": _version()})
+    svc = _svc()
+    return jsonify({**svc.poller.status(request_oven(svc)), "version": _version()})
+
+
+def oven_summary(svc, o):
+    """Compact live state of one oven for the overview."""
+    m = o.mon
+    with m.lock:
+        d = m.latest or {}
+        out = {"oven": o.spec(), "comm_ok": m.comm_ok, "comm_error": m.comm_error, "last_ok": m.last_ok_ts,
+               "state": m.state if m.comm_ok else None}
+        keys = ("pv", "sp", "hl_pv", "power", "mode_label", "current_mode", "profile_status", "profile_status_label",
+                "selected_profile", "active_segment", "timer_remaining", "alarm_bits",
+                "hl_tripped", "sensor_break", "manual_status", "timer_status")
+        out["data"] = {k: d.get(k) for k in keys} if d else None
+    out["units"] = (o.ctl.info or {}).get("units_label", "")
+    try:
+        out["run"] = svc.poller._run_status(o)
+    except Exception:
+        out["run"] = None
+    return out
+
+
+@bp.get("/ovens")
+@api_auth
+def ovens():
+    svc = _svc()
+    return jsonify(ovens=[oven_summary(svc, o) for o in svc.ovens.all()], db_ok=svc.poller.db_ok,
+                   db_error=svc.poller.db_error, paused=svc.poller.paused_reason, version=_version())
 
 
 @bp.get("/telemetry")
@@ -129,8 +168,9 @@ def telemetry():
         raise BadRequest("use ?minutes=N or ?from=ISO8601&to=ISO8601, optional max_points")
     if end <= start:
         raise BadRequest("'to' must be after 'from'")
-    rows = _svc().db.telemetry(start, end, max_points)
-    return jsonify(start=start, end=end, count=len(rows), rows=rows)
+    o = request_oven(_svc())
+    rows = _svc().db.telemetry(start, end, max_points, oven_id=o.id)
+    return jsonify(oven=o.id, start=start, end=end, count=len(rows), rows=rows)
 
 
 def _event_filters():
@@ -154,7 +194,7 @@ def _event_filters():
             raise BadRequest(f"unknown {name}: {', '.join(bad)} (use {', '.join(allowed)})")
         return vals
 
-    return {"start": when("from"), "end": when("to"),
+    return {"oven": oven_filter(_svc()), "start": when("from"), "end": when("to"),
             "categories": many("category", CATEGORIES), "severities": many("severity", SEVERITIES),
             "source": (a.get("source") or "").strip()[:64] or None,
             "action": (a.get("action") or "").strip()[:64] or None,
@@ -173,7 +213,7 @@ def events():
         raise BadRequest("limit and offset must be whole numbers")
     f = _event_filters()
     total, rows = EV.query(_svc().db, f, limit, offset, with_total=True)
-    return jsonify(total=total, events=rows, counts=EV.counts(_svc().db, f))
+    return jsonify(total=total, events=rows, counts=EV.counts(_svc().db, f), ovens=_svc().ovens.names())
 
 
 @bp.get("/events.csv")
@@ -182,7 +222,7 @@ def events_csv():
     from . import events as EV
     f = _event_filters()
     name = f"events_{datetime.now():%Y%m%d-%H%M}.csv"
-    return Response(EV.iter_csv(_svc().db, f), mimetype="text/csv",
+    return Response(EV.iter_csv(_svc().db, f, names=_svc().ovens.names()), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 

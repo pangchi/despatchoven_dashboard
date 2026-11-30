@@ -1,7 +1,7 @@
 import hmac
 from urllib.parse import urlparse
 
-from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
 from .auth import current_user, login_required, password_required, password_user, pw_fingerprint
@@ -12,8 +12,22 @@ bp = Blueprint("web", __name__)
 @bp.get("/")
 @login_required
 def index():
+    """One oven: its dashboard. Several: the overview, each card opening /oven/<id>."""
     svc = current_app.extensions["p3"]
-    return render_template("index.html", cfg=svc.cfg)
+    ovens = svc.ovens.all()
+    if len(ovens) == 1:
+        return render_template("index.html", cfg=svc.cfg, oven=ovens[0])
+    return render_template("overview.html", cfg=svc.cfg)
+
+
+@bp.get("/oven/<int:oven_id>")
+@login_required
+def oven_page(oven_id):
+    svc = current_app.extensions["p3"]
+    oven = svc.ovens.get(oven_id)
+    if oven is None:
+        abort(404)
+    return render_template("index.html", cfg=svc.cfg, oven=oven)
 
 
 @bp.get("/runs")
@@ -31,7 +45,12 @@ def run_page(run_id):
 @bp.get("/profiles")
 @login_required
 def profiles_page():
-    return render_template("profiles.html", cfg=current_app.extensions["p3"].cfg)
+    svc = current_app.extensions["p3"]
+    try:
+        oven = svc.ovens.get(int(request.args.get("oven"))) or svc.ovens.default()
+    except (TypeError, ValueError):
+        oven = svc.ovens.get(1) or svc.ovens.default()
+    return render_template("profiles.html", cfg=svc.cfg, oven=oven)
 
 
 @bp.get("/events")

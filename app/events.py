@@ -81,11 +81,13 @@ def classify(action, ok=True, category=None, severity=None):
 
 
 # ---------------------------------------------------------------- queries
-COLS = "id, ts, category, severity, source, action, detail, ok"
+COLS = "id, ts, oven_id, category, severity, source, action, detail, ok"
 
 
 def _where(f):
     where, args = [], []
+    if f.get("oven") is not None:
+        where.append("oven_id = %s"); args.append(f["oven"])
     if f.get("start"):
         where.append("ts >= %s"); args.append(f["start"])
     if f.get("end"):
@@ -126,19 +128,20 @@ def counts(db, filters):
         return {s: n for s, n in cur.fetchall()}
 
 
-def iter_csv(db, filters, max_rows=200000):
+def iter_csv(db, filters, max_rows=200000, names=None):
+    names = names or {}
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["time", "category", "severity", "source", "event", "ok", "detail"])
+    w.writerow(["time", "oven", "category", "severity", "source", "event", "ok", "detail"])
     yield buf.getvalue()
     where, args = _where(filters)
     with db._conn() as conn, conn.cursor(name="events_csv") as cur:
         cur.itersize = 2000
-        cur.execute(f"SELECT ts, category, severity, source, action, ok, detail FROM events {where} "
+        cur.execute(f"SELECT ts, oven_id, category, severity, source, action, ok, detail FROM events {where} "
                     f"ORDER BY ts DESC, id DESC LIMIT %s", args + [max_rows])
-        for ts, cat, sev, src, action, ok, detail in cur:
+        for ts, oven_id, cat, sev, src, action, ok, detail in cur:
             buf.seek(0); buf.truncate()
-            w.writerow([ts.isoformat(), cat, sev, src, action, "yes" if ok else "no",
+            w.writerow([ts.isoformat(), names.get(oven_id, oven_id or ""), cat, sev, src, action, "yes" if ok else "no",
                         json.dumps(detail, default=str) if detail is not None else ""])
             yield buf.getvalue()
 

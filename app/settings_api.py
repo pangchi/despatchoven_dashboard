@@ -9,8 +9,9 @@ from flask import Blueprint, current_app, g, jsonify, request
 from . import settings as S
 from .auth import session_api
 from .config import Config
-from .controller import make_controller
+from .controller import Bus, make_controller
 from .db import Database
+from . import ovens as OV
 
 log = logging.getLogger(__name__)
 bp = Blueprint("settings_api", __name__, url_prefix="/api/v1/settings")
@@ -56,7 +57,7 @@ def test_serial():
     svc = _svc()
     params = S.serial_params(svc.cfg, _json())
     with _apply_lock, svc.poller.paused("connection test"):
-        svc.controller.close()          # free the port; the poller reopens it afterwards
+        svc.bus.close()                 # free the port; the poller reopens it afterwards
         try:
             res = S.test_serial(params)
         except S.SettingsError:
@@ -64,7 +65,8 @@ def test_serial():
         except Exception as e:
             res = {"ok": False, "error": str(e)}
     svc.db.log_event(g.actor, "settings_test_serial",
-                     {"port": params.SERIAL_PORT, "baud": params.SERIAL_BAUD, "ok": res.get("ok")}, ok=res.get("ok", False))
+                     {"port": params.SERIAL_PORT, "baud": params.SERIAL_BAUD, "address": params.MODBUS_ADDRESS,
+                      "ok": res.get("ok")}, ok=res.get("ok", False))
     return jsonify(res)
 
 
@@ -74,7 +76,7 @@ def detect_serial():
     svc = _svc()
     params = S.serial_params(svc.cfg, _json())
     with _apply_lock, svc.poller.paused("auto-detect"):
-        svc.controller.close()
+        svc.bus.close()
         res = S.detect_serial(params)
     svc.db.log_event(g.actor, "settings_detect_serial", {"port": params.SERIAL_PORT, **res}, ok=res["found"])
     return jsonify(res)
@@ -128,23 +130,23 @@ def save_settings():
 
         if changes.keys() & S.SERIAL_KEYS:
             with svc.poller.paused("applying settings"):
-                new_ctl = make_controller(cfg)
-                svc.poller.replace_controller(new_ctl)
-                svc.controller = new_ctl
+                svc.bus.close()
+                svc.bus = Bus(cfg)
+                svc.ovens.build([o.spec() for o in svc.ovens.all()], svc.bus, force=True)
 
         if new_db:
             new_db.cfg = cfg
             old_db = svc.db
-            svc.db = svc.poller.db = svc.lockouts.db = new_db
+            svc.db = svc.lockouts.db = new_db         # ovens and the poller read svc.db
             svc.lockouts._dirty = None
-            with svc.runs.lock:
-                svc.runs.db, svc.runs._loaded = new_db, False   # re-read the open run from the new DB
+            for o in svc.ovens.all():
+                with o.runs.lock:
+                    o.runs._loaded = False            # re-read the open run from the new DB
             try:
                 old_db.close()
             except Exception:
                 pass
-            with svc.poller.state_lock:
-                svc.poller.db_ok, svc.poller.db_error = True, None
+            svc.poller.set_db(True, None)
 
         detail = {k: ("***" if k == "DB_PASSWORD" else v) for k, v in changes.items()}
         svc.db.log_event(g.actor, "settings_saved", detail)
@@ -247,3 +249,156 @@ def change_password():
     svc.db.log_event(g.actor, "password_changed", {"ip": ip, "other_sessions": "signed out"})
     log.warning("%s changed the dashboard password from %s", g.actor, ip)
     return jsonify(ok=True, message="Password changed. Other browsers have been signed out.")
+
+
+# ---------------------------------------------------------------- ovens on the bus
+def _next_oven_id(svc):
+    """New ovens get an id never used before, so a removed oven's history is not inherited."""
+    top = max([o.id for o in svc.ovens.all()] or [0])
+    try:
+        with svc.db._conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT greatest((SELECT max(oven_id) FROM telemetry), (SELECT max(oven_id) FROM runs), "
+                        "(SELECT max(oven_id) FROM events), (SELECT max(oven_id) FROM profile_backups))")
+            top = max(top, cur.fetchone()[0] or 0)
+    except Exception:
+        pass
+    return top + 1
+
+
+def _ovens_payload(svc):
+    out = []
+    for o in svc.ovens.all():
+        m = o.mon
+        out.append({**o.spec(), "comm_ok": m.comm_ok, "comm_error": m.comm_error,
+                    "pv": (m.latest or {}).get("pv"), "units": (o.ctl.info or {}).get("units_label", "")})
+    return {"ovens": out, "max": OV.MAX_OVENS, "simulator": svc.cfg.simulator}
+
+
+@bp.get("/ovens")
+@session_api
+def get_ovens():
+    return jsonify(_ovens_payload(_svc()))
+
+
+@bp.put("/ovens")
+@session_api
+def save_ovens():
+    """Body: {"ovens": [{"id"?: n, "name": ..., "address": n, "enabled": bool}, ...]} in display order.
+    Items without an id are new ovens. Ovens left out are removed (their history stays in the database)."""
+    svc = _svc()
+    cfg = svc.cfg
+    items = _json().get("ovens")
+    if not isinstance(items, list):
+        raise S.SettingsError('send {"ovens": [...]}')
+    with _apply_lock:
+        current = {o.id for o in svc.ovens.all()}
+        next_id = None
+        specs = []
+        for it in items:
+            if not isinstance(it, dict):
+                raise S.SettingsError("each oven must be an object")
+            it = dict(it)
+            if it.get("id") in (None, ""):
+                next_id = next_id or _next_oven_id(svc)
+                it["id"], next_id = next_id, next_id + 1
+            elif int(it["id"]) not in current:
+                raise S.SettingsError(f"unknown oven id {it['id']} (leave the id out for a new oven)")
+            specs.append(it)
+        try:
+            specs = OV.validate_ovens(specs)
+        except OV.OvenConfigError as e:
+            raise S.SettingsError(str(e))
+        old = {o.id: o.spec() for o in svc.ovens.all()}
+        if [old.get(sp["id"]) for sp in specs] == specs and len(specs) == len(old):
+            return jsonify(ok=True, changed=False, **_ovens_payload(svc))
+        value = OV.ovens_env(specs)
+        try:
+            S.write_env(cfg.ENV_FILE, {"OVENS": value})
+        except PermissionError as e:
+            return jsonify(error=f"{e} - fix ownership: sudo chown <service user> {cfg.ENV_FILE}"), 500
+        os.environ["OVENS"] = value
+        cfg.__dict__.update(Config(cfg.ENV_FILE).__dict__)
+        with svc.poller.paused("applying oven list"):
+            svc.ovens.build(specs, svc.bus)
+        detail = {"added": [sp["name"] for sp in specs if sp["id"] not in old],
+                  "removed": [old[i]["name"] for i in old if i not in {sp["id"] for sp in specs}],
+                  "changed": [sp["name"] for sp in specs if sp["id"] in old and old[sp["id"]] != sp]}
+        svc.db.log_event(g.actor, "settings_ovens", detail)
+        log.info("%s changed ovens: %s", g.actor, detail)
+        return jsonify(ok=True, changed=True, **_ovens_payload(svc))
+
+
+def _probe_cfg(cfg, timeout=None):
+    p = SimpleNamespace(**vars(cfg))
+    p.simulator = cfg.simulator                       # a property, not in vars()
+    p.MODBUS_RETRIES = 0 if timeout else cfg.MODBUS_RETRIES
+    if timeout:
+        p.SERIAL_TIMEOUT = min(cfg.SERIAL_TIMEOUT, timeout)
+    return p
+
+
+@bp.post("/ovens/test")
+@session_api
+def test_oven():
+    """Read one address on the bus with the saved bus settings. Body: {"address": n}."""
+    svc = _svc()
+    try:
+        address = int(_json().get("address"))
+    except (TypeError, ValueError):
+        raise S.SettingsError("address must be a whole number")
+    if not 1 <= address <= 255:
+        raise S.SettingsError("Modbus address must be 1-255")
+    params = S.serial_params(svc.cfg, {"address": address})
+    with _apply_lock, svc.poller.paused("oven test"):
+        if svc.cfg.simulator:
+            o = next((o for o in svc.ovens.all() if o.address == address), None)
+            res = {"ok": True, "pv": (o.mon.latest or {}).get("pv") if o else 25.0, "simulator": True}
+        else:
+            svc.bus.close()
+            try:
+                res = S.test_serial(params)
+            except S.SettingsError as e:
+                res = {"ok": False, "error": str(e)}
+            except Exception as e:
+                res = {"ok": False, "error": f"no answer at address {address}: {e}"}
+    res["address"] = address
+    svc.db.log_event(g.actor, "settings_test_oven", {"address": address, "ok": res.get("ok")}, ok=res.get("ok", False))
+    return jsonify(res)
+
+
+@bp.post("/ovens/scan")
+@session_api
+def scan_ovens():
+    """Look for controllers on the bus. Body: {"from": 1, "to": 16} (at most 64 addresses)."""
+    svc = _svc()
+    data = _json()
+    try:
+        lo, hi = int(data.get("from", 1)), int(data.get("to", 16))
+    except (TypeError, ValueError):
+        raise S.SettingsError("from / to must be whole numbers")
+    if not (1 <= lo <= hi <= 255) or hi - lo >= 64:
+        raise S.SettingsError("scan 1-255, at most 64 addresses at a time")
+    cfg = svc.cfg
+    with _apply_lock, svc.poller.paused("bus scan"):
+        if cfg.simulator:
+            known = {o.address: o for o in svc.ovens.all()}
+            res = {"found": [{"address": a, "pv": (known[a].mon.latest or {}).get("pv"), "units": ""}
+                             for a in sorted(known) if lo <= a <= hi],
+                   "tried": hi - lo + 1, "complete": True,
+                   "note": "simulator: only the configured ovens are reported"}
+        else:
+            svc.bus.close()
+            pcfg = _probe_cfg(cfg, timeout=0.3)
+            bus = Bus(pcfg)
+            try:
+                res = S.scan_bus(lambda a: make_controller(pcfg, a, bus), range(lo, hi + 1))
+            except Exception as e:
+                raise S.SettingsError(f"cannot open {cfg.SERIAL_PORT}: {e}")
+            finally:
+                bus.close()
+    known = {o.address: o.name for o in svc.ovens.all()}
+    for f in res["found"]:
+        f["oven"] = known.get(f["address"])
+    svc.db.log_event(g.actor, "settings_scan_bus", {"from": lo, "to": hi,
+                                                    "found": [f["address"] for f in res["found"]]})
+    return jsonify(res)

@@ -7,11 +7,11 @@ from flask import Flask
 from flask.json.provider import DefaultJSONProvider
 
 from .config import Config
-from .controller import make_controller
+from .controller import Bus
 from .db import Database
+from .ovens import OvenConfigError, OvenSet, parse_ovens
 from .poller import Poller
 from .lockout import Lockouts
-from .runs import RunTracker
 
 def _read_version():
     """Single source of truth: the VERSION file in the project root."""
@@ -34,9 +34,13 @@ class _JSON(DefaultJSONProvider):
 
 
 class Services:
-    def __init__(self, cfg, db, controller, poller, runs, lockouts):
-        self.cfg, self.db, self.controller, self.poller, self.runs = cfg, db, controller, poller, runs
-        self.lockouts = lockouts
+    """Shared app state. Per-oven things (controller, live monitor, runs, profiles) are in svc.ovens."""
+
+    def __init__(self, cfg, db, lockouts):
+        self.cfg, self.db, self.lockouts = cfg, db, lockouts
+        self.bus = Bus(cfg)
+        self.ovens = OvenSet(self)
+        self.poller = Poller(self)
 
 
 def create_app(cfg=None):
@@ -64,14 +68,16 @@ def create_app(cfg=None):
         # Start anyway so the dashboard and Settings page stay reachable; the poller retries.
         db_error = str(e).strip().splitlines()[0] if str(e).strip() else repr(e)
         log.error("database unavailable at start: %s", db_error)
-    controller = make_controller(cfg)
-    runs = RunTracker(db, cfg)
-    poller = Poller(controller, db, cfg, runs)
+    svc = app.extensions["p3"] = Services(cfg, db, Lockouts(db, cfg))
+    try:
+        specs = parse_ovens(cfg.OVENS, cfg.MODBUS_ADDRESS)
+    except OvenConfigError as e:
+        log.error("OVENS in .env is invalid (%s) - using one oven at address %s", e, cfg.MODBUS_ADDRESS)
+        specs = parse_ovens("", cfg.MODBUS_ADDRESS)
+    svc.ovens.build(specs, svc.bus)
+    poller = svc.poller
     if db_error:
-        poller.db_ok, poller.db_error = False, db_error
-    app.extensions["p3"] = Services(cfg, db, controller, poller, runs, Lockouts(db, cfg))
-    from .profiles import ProfileService
-    app.extensions["p3"].profiles = ProfileService(app.extensions["p3"])
+        poller.set_db(False, db_error)
 
     from . import api, profiles_api, runs_api, settings_api, web
     app.register_blueprint(api.bp)
@@ -90,7 +96,9 @@ def create_app(cfg=None):
     @app.context_processor
     def _inject_version():
         from flask import g
-        return {"app_version": __version__, "who": getattr(g, "user", None), "simulator": cfg.simulator}
+        ovens = svc.ovens.all()
+        return {"app_version": __version__, "who": getattr(g, "user", None), "simulator": cfg.simulator,
+                "ovens": [o.spec() for o in ovens], "multi_oven": len(ovens) > 1}
 
     @app.url_defaults
     def _static_cache_bust(endpoint, values):
@@ -109,6 +117,7 @@ def create_app(cfg=None):
     # Only one poller may own the serial port: run under ONE worker process.
     if cfg.START_POLLER:
         poller.start()
-        log.info("Protocol 3 monitor %s started (port %s)", __version__, cfg.SERIAL_PORT)
-    db.log_event("system", "startup", {"version": __version__, "port": cfg.SERIAL_PORT})
+        log.info("Protocol 3 monitor %s started (port %s, %d oven(s))", __version__, cfg.SERIAL_PORT, len(specs))
+    db.log_event("system", "startup", {"version": __version__, "port": cfg.SERIAL_PORT,
+                                       "ovens": [f"{o['name']}@{o['address']}" for o in specs]})
     return app

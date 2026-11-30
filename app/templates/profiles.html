@@ -2,20 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Protocol 3 Monitor · Profiles</title>
+<title>{% if multi_oven %}{{ oven.name }} · {% endif %}Profiles · Protocol 3 Monitor</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-level="{{ who.level if who else '' }}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-level="{{ who.level if who else '' }}" data-oven="{{ oven.id }}">
 {% with active='profiles', status='' %}{% include "_header.html" %}{% endwith %}
 <main class="profiles">
   <aside class="card plist">
-    <div class="card-hdr"><h2>Profiles in controller</h2><button class="btn small" id="reload" title="Read every profile again from the oven">↻</button></div>
+    {% if multi_oven %}
+    <label class="ovensel">Oven
+      <select id="ovensel">{% for o in ovens %}<option value="{{ o.id }}"{% if o.id == oven.id %} selected{% endif %}>{{ o.name }}{% if not o.enabled %} (disabled){% endif %}</option>{% endfor %}</select></label>
+    {% endif %}
+    <div class="card-hdr"><h2>Profiles in {% if multi_oven %}{{ oven.name }}{% else %}controller{% endif %}</h2><button class="btn small" id="reload" title="Read every profile again from the oven">↻</button></div>
     <div class="memory" id="memory"></div>
     <p class="muted small readstatus" id="readstatus">Reading from the oven…</p>
     <ul id="dir"><li class="muted">Reading from the controller…</li></ul>
     <div class="side-actions">
       <button class="btn primary" id="new">+ New profile</button>
-      <a class="btn" id="exportall" href="/api/v1/profiles/export" title="Read every profile and download a JSON backup">Back up all</a>
+      <a class="btn" id="exportall" href="/api/v1/profiles/export?oven={{ oven.id }}" title="Read every profile and download a JSON backup">Back up all</a>
       <label class="btn" id="restorebtn">Restore from file…<input type="file" id="restorefile" accept=".json,application/json" hidden></label>
       <button class="btn" id="showbackups">Backups</button>
     </div>

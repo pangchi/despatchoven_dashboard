@@ -6,6 +6,8 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 const KIND = document.body.dataset.kind, LEVEL = document.body.dataset.level;
+const OVEN = document.body.dataset.oven || "1";           // every call is about this oven
+const withOven = (path) => path + (path.includes("?") ? "&" : "?") + "oven=" + OVEN;
 let dir = null;          // directory from the server
 let cur = null;          // profile being edited (working copy)
 let orig = null;         // as read from the controller (JSON string) - null for a new profile
@@ -19,8 +21,8 @@ const HOLD_TYPES = ["Off", "Above SP", "Below SP", "Band (±)"];
 async function call(path, method = "GET", body) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "p3-dashboard" } };
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  const r = await fetch(path, opt);
-  if (r.status === 401) { location.href = "/login?next=/profiles"; throw new Error("not signed in"); }
+  const r = await fetch(withOven(path), opt);
+  if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent("/profiles?oven=" + OVEN); throw new Error("not signed in"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error || r.statusText); e.problems = j.problems; e.status = r.status; throw e; }
   return j;
@@ -443,7 +445,8 @@ $("run").onclick = async () => {
 $("addseg").onclick = () => { const segs = cur.segments; segs.splice(Math.max(0, segs.length - 1), 0, blank("dwell")); changed(); renderSegs(); };
 $("new").onclick = () => newProfile();
 $("reload").onclick = () => reloadAll();
-window.addEventListener("beforeunload", (e) => { if (isDirty()) e.preventDefault(); });
+let switchingOven = false;
+window.addEventListener("beforeunload", (e) => { if (isDirty() && !switchingOven) e.preventDefault(); });
 
 // ---------------------------------------------------------------- restore & backups
 let restoreDoc = null;
@@ -487,15 +490,22 @@ $("showbackups").onclick = async () => {
     const { backups } = await call("/api/v1/profiles/backups");
     $("backuprows").replaceChildren(...(backups.length ? backups.map((b) => {
       const restore = el("button", { className: "btn tiny", type: "button", textContent: "Restore…" });
-      restore.onclick = async () => openRestore(await (await fetch("/api/v1/profiles/backups/" + b.id, { credentials: "same-origin" })).json(), `Backup #${b.id}`);
+      restore.onclick = async () => openRestore(await (await fetch(withOven("/api/v1/profiles/backups/" + b.id), { credentials: "same-origin" })).json(), `Backup #${b.id}`);
       return el("tr", {}, el("td", { className: "num", textContent: b.id }),
         el("td", { textContent: new Date(b.ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) }),
         el("td", { textContent: b.reason.replace("_", " ") }), el("td", { textContent: `${b.names || ""} (${b.numbers.map((n) => "#" + n).join(", ")})` }),
         el("td", { className: "muted", textContent: b.source }),
-        el("td", { className: "nowrap" }, el("a", { className: "btn tiny", href: "/api/v1/profiles/backups/" + b.id, textContent: "Download" }), " ", restore));
+        el("td", { className: "nowrap" }, el("a", { className: "btn tiny", href: withOven("/api/v1/profiles/backups/" + b.id), textContent: "Download" }), " ", restore));
     }) : [el("tr", {}, el("td", { colSpan: 6, className: "muted", textContent: "No backups yet." }))]));
   } catch (e) { $("backuprows").replaceChildren(el("tr", {}, el("td", { colSpan: 6, className: "err", textContent: e.message }))); }
 };
 $("closebackups").onclick = () => { $("backupbox").hidden = true; (cur ? $("editor") : $("empty")).hidden = false; };
 
 init();
+
+// several ovens: switch the page to another oven (asks first if there are unsaved changes)
+if ($("ovensel")) $("ovensel").onchange = (e) => {
+  if (!confirmLeave()) { e.target.value = OVEN; return; }
+  switchingOven = true;
+  location.href = "/profiles?oven=" + e.target.value;
+};

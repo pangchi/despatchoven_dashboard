@@ -238,7 +238,7 @@ Next steps:
   1. Create the database user (if not done) - password must match DB_PASSWORD in .env:
        sudo -u postgres psql -c "CREATE ROLE ${DB_USER:-protocol3} LOGIN PASSWORD '<DB_PASSWORD from .env>';"
        sudo -u postgres psql -c "CREATE DATABASE ${DB_NAME:-protocol3} OWNER ${DB_USER:-protocol3};"
-  2. Review .env (SERIAL_PORT, SERIAL_BAUD, MODBUS_ADDRESS must match the controller Comms menu)
+  2. Review .env (SERIAL_PORT, SERIAL_BAUD, MODBUS_ADDRESS must match the controller Comms menu; add more ovens later in Settings > Ovens)
   3. Check the controller link:   venv/bin/python -m app.tools test-connection
   4. Run:                         venv/bin/python wsgi.py        (http://<pi>:8000)
      or as a service:             sudo ./deploy/install.sh

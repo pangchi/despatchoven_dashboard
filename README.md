@@ -1,11 +1,13 @@
 # Protocol 3 Monitor
 
-Remote monitoring and control for a **Despatch Protocol 3** oven controller, hosted on a Raspberry Pi.
-The Pi talks to the controller over **RS-485 (Modbus RTU)**, logs telemetry to **PostgreSQL**, serves a
-web dashboard, and exposes an **API-key protected REST API** for remote control.
+Remote monitoring and control for **Despatch Protocol 3** oven controllers (one, or several on one RS-485 bus),
+hosted on a Raspberry Pi. The Pi talks to the controllers over **RS-485 (Modbus RTU)**, logs telemetry to
+**PostgreSQL**, serves a web dashboard, and exposes an **API-key protected REST API** for remote control.
 
 ```
-Protocol 3 ──RS-485 (term. 19/20/21)── USB-RS485 adapter ── Raspberry Pi
+Protocol 3 (addr 1) ─┐
+Protocol 3 (addr 2) ─┼─RS-485 bus (term. 19/20/21)── USB-RS485 adapter ── Raspberry Pi
+Protocol 3 (addr 3) ─┘
                                                               ├─ poller thread  → PostgreSQL (daily partitions)
                                                               ├─ purge job      → drops oldest days when disk > 80 %
                                                               └─ Flask (gunicorn) → dashboard  +  /api/v1 (X-API-Key)
@@ -13,6 +15,7 @@ Protocol 3 ──RS-485 (term. 19/20/21)── USB-RS485 adapter ── Raspberr
 
 ## Features
 
+- **Several ovens on one bus** (typically 2–4, up to 16): an overview of every oven, a full dashboard per oven, and an oven selector on Profiles, Runs and Events. See [Several ovens](#several-ovens-on-one-rs-485-bus).
 - Live dashboard: PV, setpoint, high-limit PV, output power, mode/timer/profile status, alarms, relays, trend chart (30 min – 7 days). No CDN – works on an offline LAN.
 - Control: mode select, setpoint, manual start/stop, timer start/stop, profile run/hold/release/next/abort, manual relays 1-4, optional high-limit value.
 - **Adaptive logging**: every `LOG_INTERVAL_ACTIVE` s (default 5) while a process runs, every `LOG_INTERVAL_IDLE` s (default 60) when idle, plus an immediate row on any state change (mode, run status, segment, relays, alarms, high-limit trip, sensor break).
@@ -26,7 +29,7 @@ Protocol 3 ──RS-485 (term. 19/20/21)── USB-RS485 adapter ── Raspberr
 
 ## Navigation
 
-Every page shares one header with tabs: **Dashboard · Profiles · Runs · Events · Settings**. The current section is underlined, and a run's detail page counts as *Runs* (with a "← All runs" link). The controller and database status, version, user and Sign out sit on the right. For passwordless local users, the Settings tab shows 🔒 because it needs the password.
+Every page shares one header with tabs: **Dashboard · Profiles · Runs · Events · Settings**. With several ovens, *Dashboard* opens the ovens overview; each oven's own dashboard is at `/oven/<id>`. The current section is underlined, and a run's detail page counts as *Runs* (with a "← All runs" link). The controller and database status, version, user and Sign out sit on the right. For passwordless local users, the Settings tab shows 🔒 because it needs the password.
 
 On phones the tabs move to their own row, which scrolls sideways if needed, and the controller status shrinks to a coloured dot (green online, red offline).
 
@@ -53,7 +56,36 @@ curl -s http://<pi>:8000/api/v1/health      # {"ok":true,...,"version":"1.4.1"}
 
 1. **Wiring** – Protocol 3 rear terminals: **19 = −, 20 = +, 21 = common** (RS485 Comms). Connect to a USB-RS485 adapter (2-wire, half duplex). For long runs add a 120 Ω terminator at the far end.
 2. **Firmware** – Modbus needs Protocol 3 firmware **2.3 or later** (Main Menu → Product Information → Firmware Information).
-3. **Comms settings** – Main Menu → Configuration Menu (unlock code 0010) → Comms: set **Modbus address**, **data rate** and **parity**. Defaults are address 1, 19200 baud, no parity. Match these in `.env`.
+3. **Comms settings** – Main Menu → Configuration Menu (unlock code 0010) → Comms: set **Modbus address**, **data rate** and **parity**. Defaults are address 1, 19200 baud, no parity. Match these in Settings (or `.env`).
+4. **Several ovens** – daisy-chain every controller on the same pair (19 → 19, 20 → 20, 21 → 21), terminate only the two ends of the cable, give **each controller its own Modbus address** and set **the same baud rate and parity on all of them**.
+
+## Several ovens on one RS-485 bus
+
+All ovens share one USB-RS485 adapter. The app reads them one after another over the same port, so only one request is on the wire at any moment, and each oven is told apart by its Modbus address.
+
+**Setting up** – Settings → **Ovens on the bus**:
+
+| Column / button | What it does |
+|---|---|
+| Name | Shown everywhere (overview, dashboards, run and event lists, CSV names). Rename freely; history follows the oven, not the name |
+| Address | The controller's Modbus address (1–255). Two ovens cannot share one |
+| Enabled | Off = the oven is not read (e.g. under maintenance). Its history stays visible |
+| Test | Reads PV from that address with the saved bus settings |
+| ↑ ↓ | Order of the cards on the overview and in selectors |
+| Remove | Stops reading the oven. Its runs, events and telemetry stay in the database; a new oven never reuses its id |
+| + Add oven / **Scan bus** | Scan asks addresses *from–to* (up to 64 at a time, about 0.3 s each) and lists who answered, with an **Add** button for new ones |
+
+*Save ovens* applies at once, no restart. The list is stored in `.env` as `OVENS` (JSON), so the app knows what to poll even when the database is down. Without `OVENS` there is one oven, "Oven 1", at `MODBUS_ADDRESS` – which is exactly how a 2.x installation starts after the upgrade.
+
+**Dashboard** – with two or more ovens, the *Dashboard* tab shows one card per oven: PV, SP, output power, mode, the current run and its label, alarm / high-limit / thermocouple flags and a 2-hour trend. Cards are edged amber while a run is in progress and red on an alarm or lost communication. Click a card for that oven's full dashboard with all controls; the pills at the top switch between ovens. With one oven the Dashboard tab goes straight to its dashboard, as before.
+
+**Profiles** – the oven selector at the top of the list chooses which controller is read and written. Backups belong to the oven they were taken from. Restoring a backup file from one oven onto another copies its profiles across.
+
+**Runs and Events** – an *Oven* filter (or *All ovens*) and an Oven column. Events that are not about one oven (sign-ins, settings, database) have no oven and show under *All ovens*.
+
+**Polling** – every enabled oven is read each `POLL_INTERVAL`, one after another. Each request takes about 30–40 ms at 19200 baud, so 4 ovens fit easily in the default 2 s. An oven that stops answering is retried with growing gaps (up to every 30 s), so it costs the others at most one timeout (`SERIAL_TIMEOUT` × (1 + `MODBUS_RETRIES`)) now and then. A failing oven never closes the shared port; only a port error (adapter unplugged) reopens it.
+
+**Upgrading from 2.x** – nothing to do. On first start the database gets an `oven_id` column on telemetry, runs, events and profile backups; all existing rows become oven 1, so old runs, charts and backups stay where they were. Add the other ovens in Settings.
 
 ## Register map
 
@@ -351,7 +383,8 @@ Open **Settings** (top right of the dashboard, or `http://<pi>:8000/settings`). 
 
 | Section | What you can set | Tools |
 |---|---|---|
-| Controller connection | Serial port (dropdown of detected adapters, `/dev/serial/by-id/...` first, ⚠ marks names that can change on reboot), baud, parity, stop bits, Modbus address, timeout, retries | **Test connection** reads PV, mode and SP range with the values on screen. **Auto-detect** tries every baud rate (1200–115200) × parity N/E/O at that address (≤ 40 s) and fills in the first combination that answers |
+| RS-485 bus | Serial port (dropdown of detected adapters, `/dev/serial/by-id/...` first, ⚠ marks names that can change on reboot), baud, parity, stop bits, timeout, retries – shared by every oven | **Test connection** reads PV, mode and SP range from the oven picked in *Test with*, using the values on screen. **Auto-detect** tries every baud rate × parity N/E/O at that oven's address (≤ 40 s) and fills in the first combination that answers |
+| Ovens on the bus | Name, Modbus address, enabled, order; add / remove | **Test** per oven, **Scan bus** for addresses (see [Several ovens](#several-ovens-on-one-rs-485-bus)) |
 | Database | Host, port, name, user, password (blank = keep) | **Test database** shows server version, whether tables exist and whether the user may create them |
 | Sampling & logging | Live poll, active/idle log rates, active-above-PV threshold, hold-off | |
 | Storage & purge | Purge start/stop %, retention days, check interval, disk to watch | |
@@ -383,7 +416,9 @@ All credentials live in `.env` (`chmod 600`, excluded by `.gitignore`); `.env.ex
 | `API_KEYS` | – | Comma-separated `name:key`; name is recorded in the audit log |
 | `DB_HOST/PORT/NAME/USER/PASSWORD` | localhost… | PostgreSQL connection |
 | `SERIAL_PORT` | /dev/ttyUSB0 | RS-485 device or `SIMULATOR` |
-| `SERIAL_BAUD`, `SERIAL_PARITY`, `SERIAL_STOPBITS`, `MODBUS_ADDRESS` | 19200, N, 1, 1 | Must match controller Comms menu |
+| `SERIAL_BAUD`, `SERIAL_PARITY`, `SERIAL_STOPBITS` | 19200, N, 1 | Must match every controller's Comms menu |
+| `OVENS` | blank | Ovens on the bus as JSON, e.g. `'[{"id":1,"name":"Reflow","address":1,"enabled":true},…]'`. Edited in Settings → Ovens. Blank = one oven at `MODBUS_ADDRESS` |
+| `MODBUS_ADDRESS` | 1 | Address of the single oven when `OVENS` is blank (2.x setting) |
 | `POLL_INTERVAL` | 2 | Live poll (s) for the dashboard |
 | `LOG_INTERVAL_ACTIVE` / `LOG_INTERVAL_IDLE` | 5 / 60 | DB logging rate (s) |
 | `IDLE_PV_THRESHOLD` | blank | PV above this counts as active (logs cool-down at full rate) |
@@ -408,18 +443,21 @@ All credentials live in `.env` (`chmod 600`, excluded by `.gitignore`); `.env.ex
 
 ## REST API (`/api/v1`)
 
-Authenticate with `X-API-Key: <key>` or `Authorization: Bearer <key>`. Responses are JSON. After `LOCKOUT_ATTEMPTS` consecutive bad keys an address gets `429` with `Retry-After` (see [Login security](#login-security-lock-after-failed-attempts)). Expose the Pi beyond the LAN only behind HTTPS (reverse proxy or VPN, e.g. Tailscale/WireGuard) – keys are sent in a header.
+Authenticate with `X-API-Key: <key>` or `Authorization: Bearer <key>`. Responses are JSON.
+
+**Choosing the oven**: add `?oven=<id>` to the URL, or `"oven": <id>` to a JSON body, on `/status`, `/telemetry`, every `/control/*`, `/profiles/*`, `/runs/current` and `/runs/next-label`. Without it the call goes to oven 1, so 2.x scripts keep working unchanged. Unknown oven → `404`; a control command to a disabled oven → `404`. On `/runs` and `/events`, `?oven=<id>` filters and no `oven` (or `oven=all`) means every oven. Oven ids are listed by `GET /ovens`. After `LOCKOUT_ATTEMPTS` consecutive bad keys an address gets `429` with `Retry-After` (see [Login security](#login-security-lock-after-failed-attempts)). Expose the Pi beyond the LAN only behind HTTPS (reverse proxy or VPN, e.g. Tailscale/WireGuard) – keys are sent in a header.
 
 | Method & path | Body | Notes |
 |---|---|---|
-| `GET /health` | – | No auth. `{ok, comm_ok, db_ok}` for uptime checks |
-| `GET /status` | – | Live snapshot, comm/DB state, logging state |
-| `GET /telemetry?minutes=60` or `?from=ISO&to=ISO` | – | Optional `max_points` (default 1500, max 20000) |
+| `GET /health` | – | No auth. `{ok, comm_ok, db_ok, ovens, ovens_ok}`: `ok` only when every enabled oven answers and the DB is up |
+| `GET /ovens` | – | Every oven: `{oven:{id,name,address,enabled}, comm_ok, state, data:{pv,sp,power,mode…}, run, units}` |
+| `GET /status?oven=2` | – | One oven's live snapshot, comm/DB state, logging state |
+| `GET /telemetry?oven=2&minutes=60` or `?from=ISO&to=ISO` | – | Optional `max_points` (default 1500, max 20000) |
 | `GET /events?limit=100&offset=0` | – | Event log, newest first; returns `total` and `counts` per severity. Filters: `category` and `severity` (comma lists), `source`, `action`, `q` (text search incl. details), `from`, `to`, `failed=1` |
 | `GET /events.csv` | – | Same filters, as CSV |
 | `GET /system` | – | Disk, DB size, retention, last purge |
 | `POST /system/purge` | – | Run the purge check now |
-| `POST /control/mode` | `{"mode":"manual"\|"timer"\|"profile"\|"select"}` | Refused while a process is running |
+| `POST /control/mode` | `{"oven":2,"mode":"manual"\|"timer"\|"profile"\|"select"}` | Refused while a process is running |
 | `POST /control/setpoint` | `{"value":150.0}` | Manual/timer SP, clamped to controller SP min/max and `.env` limits |
 | `POST /control/manual` | `{"action":"start"\|"stop"}` | Requires manual mode |
 | `POST /control/timer` | `{"action":"start","seconds":3600}` | Requires timer mode; seconds 1–65535 |
@@ -465,7 +503,11 @@ Settings endpoints (**dashboard login only**, API keys get `401`; writes need `X
 | `POST /settings/password` | `{"current":"…","new":"…","confirm":"…"}` | Change the dashboard password; other sessions are signed out |
 | `POST /settings/lockouts/unlock` | `{"scope":"ip","subject":"1.2.3.4"}` or `{"all":true}` | Clear a lock (scope `user`, `ip` or `api`) |
 | `POST /settings/test-serial` | serial fields (optional) | Test with these values, current ones for anything omitted |
-| `POST /settings/detect-serial` | `SERIAL_PORT`, `MODBUS_ADDRESS` (optional) | Baud/parity scan |
+| `POST /settings/detect-serial` | serial fields + `address` (optional) | Baud/parity scan at that address |
+| `GET /settings/ovens` | – | Oven list with live status |
+| `PUT /settings/ovens` | `{"ovens":[{"id":1,"name":"…","address":1,"enabled":true},{"name":"New","address":4}]}` | Replace the list (display order). No `id` = new oven; left out = removed. Applied live |
+| `POST /settings/ovens/test` | `{"address":2}` | Read one address on the bus |
+| `POST /settings/ovens/scan` | `{"from":1,"to":16}` | Find controllers (≤ 64 addresses per scan) |
 | `POST /settings/test-db` | DB fields (optional) | Connection test |
 
 Errors: `400` bad input / wrong mode, `401` no or bad key, `403` control disabled, `502` controller did not respond or write-verify failed, `503` database unavailable.
@@ -476,13 +518,15 @@ curl -H "X-API-Key: $KEY" http://pi:8000/api/v1/status
 curl -H "X-API-Key: $KEY" -H 'Content-Type: application/json' -d '{"mode":"manual"}'   http://pi:8000/api/v1/control/mode
 curl -H "X-API-Key: $KEY" -H 'Content-Type: application/json' -d '{"value":120}'       http://pi:8000/api/v1/control/setpoint
 curl -H "X-API-Key: $KEY" -H 'Content-Type: application/json' -d '{"action":"start"}'  http://pi:8000/api/v1/control/manual
+curl -H "X-API-Key: $KEY" -H 'Content-Type: application/json' -d '{"oven":2,"action":"run","profile":3,"label":"LOT-88"}' http://pi:8000/api/v1/control/profile
+curl -H "X-API-Key: $KEY" http://pi:8000/api/v1/ovens
 ```
 
 The dashboard uses the same API with its login session; cookie-authenticated writes must carry `X-Requested-With: p3-dashboard` (CSRF guard).
 
 ## Safety notes
 
-- The serial port is opened **exclusively**. While the service runs, `python -m app.tools test-connection` reports *Could not exclusively lock port*. Use **Settings → Test connection** instead, or stop the service first. This stops two programs from talking on the RS-485 bus at once.
+- The serial port is opened **exclusively**. While the service runs, `python -m app.tools test-connection [address]` reports *Could not exclusively lock port*. Use **Settings → Test connection** instead, or stop the service first. This stops two programs from talking on the RS-485 bus at once.
 
 - The Protocol 3 high-limit relay is the oven's hardware safety. This app **cannot reset a tripped high limit** (that needs the Reset key on the controller after the cause is fixed) and high-limit writes are off by default. Per the owner's manual, set the high limit 5–15° above the highest programmed setpoint, or below the product's damage temperature.
 - Remote start means the oven can heat with nobody present – keep `CONTROL_ENABLED=false` where that is not acceptable.
@@ -496,7 +540,8 @@ app/
   config.py       .env loading and validation
   registers.py    Modbus register map (edit here if addresses differ)
   controller.py   Modbus RTU client (minimalmodbus) + simulator
-  poller.py       polling, active/idle detection, logging, housekeeping
+  ovens.py        oven list (OVENS), per-oven controller / live state / runs / profiles, ?oven= helpers
+  poller.py       one loop over the bus: polls each oven in turn, backoff for silent ovens, housekeeping
   db.py           PostgreSQL schema, partitions, queries
   purge.py        disk / retention purge
   auth.py         API key + session auth, throttling
@@ -513,6 +558,7 @@ app/
   lockout.py      lock after failed sign-ins / API keys, client address, local-network matching
   templates/_header.html   shared header with tabs
   templates/_userbox.html  header user / local badge
+  templates/overview.html  ovens overview (static/overview.js); index.html = one oven's dashboard
   web.py          login + dashboard routes
   tools.py        gen-secret, gen-key, hash-password, test-connection
   templates/, static/

@@ -5,6 +5,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from . import runs as RN
 from .auth import api_auth
+from .ovens import OvenNotFound, oven_filter, request_oven
 
 bp = Blueprint("runs_api", __name__, url_prefix="/api/v1/runs")
 
@@ -23,8 +24,20 @@ def _bad(e):
     return jsonify(error=str(e)), 400
 
 
+@bp.errorhandler(OvenNotFound)
+def _no_oven(e):
+    return jsonify(error=str(e)), 404
+
+
 def _svc():
     return current_app.extensions["p3"]
+
+
+def _named(run):
+    """Add the oven's current name to a run record."""
+    if run:
+        run["oven_name"] = _svc().ovens.names().get(run.get("oven_id"), f"Oven {run.get('oven_id')}")
+    return run
 
 
 def clean_text(v, name, max_len):
@@ -73,17 +86,18 @@ def list_runs():
     total, rows = RN.list_runs(
         _svc().db, limit=_int_arg("limit", 50, 1, 500), offset=_int_arg("offset", 0, 0, 10**9),
         mode=mode, profile=profile, result=result, q=(request.args.get("q") or "").strip()[:100] or None,
-        start=_date_arg("from"), end=_date_arg("to"))
-    return jsonify(total=total, runs=rows)
+        start=_date_arg("from"), end=_date_arg("to"), oven=oven_filter(_svc()))
+    return jsonify(total=total, runs=[_named(r) for r in rows], ovens=_svc().ovens.names())
 
 
 @bp.get("/current")
 @api_auth
 def current():
     svc = _svc()
-    cur = svc.runs.current()
+    o = request_oven(svc)
+    cur = o.runs.current()
     run = RN.get_run(svc.db, cur["id"]) if cur and cur.get("id") else None
-    return jsonify(run=run, next_label=svc.runs.pending_label())
+    return jsonify(oven=o.id, run=_named(run), next_label=o.runs.pending_label())
 
 
 @bp.post("/next-label")
@@ -91,10 +105,10 @@ def current():
 def next_label():
     data = request.get_json(silent=True) or {}
     label = clean_text(data.get("label"), "label", MAX_LABEL)
-    svc = _svc()
-    svc.runs.set_next_label(label or None)
-    svc.db.log_event(g.actor, "run_next_label", {"label": label or None})
-    return jsonify(next_label=label or None)
+    o = request_oven(_svc())
+    o.runs.set_next_label(label or None)
+    o.db.log_event(g.actor, "run_next_label", {"label": label or None})
+    return jsonify(oven=o.id, next_label=label or None)
 
 
 @bp.get("/<int:run_id>")
@@ -103,7 +117,7 @@ def detail(run_id):
     run = RN.get_run(_svc().db, run_id)
     if not run:
         return jsonify(error="run not found"), 404
-    return jsonify(run)
+    return jsonify(_named(run))
 
 
 @bp.patch("/<int:run_id>")
@@ -118,11 +132,14 @@ def patch(run_id):
     run = RN.update_run(svc.db, run_id, label=label, notes=notes)
     if not run:
         return jsonify(error="run not found"), 404
-    with svc.runs.lock:                      # keep the live run's label in sync for the dashboard
-        if svc.runs.run and svc.runs.run.get("id") == run_id and label is not None:
-            svc.runs.run["label"] = label or None
-    svc.db.log_event(g.actor, "run_edited", {"run": run_id, "label": label, "notes_changed": notes is not None})
-    return jsonify(run)
+    o = svc.ovens.get(run["oven_id"])
+    if o is not None:
+        with o.runs.lock:                    # keep the live run's label in sync for the dashboard
+            if o.runs.run and o.runs.run.get("id") == run_id and label is not None:
+                o.runs.run["label"] = label or None
+    svc.db.log_event(g.actor, "run_edited", {"run": run_id, "label": label, "notes_changed": notes is not None},
+                     oven_id=run["oven_id"])
+    return jsonify(_named(run))
 
 
 @bp.get("/<int:run_id>/telemetry")
@@ -133,7 +150,7 @@ def telemetry(run_id):
     if not run:
         return jsonify(error="run not found"), 404
     rows = RN.run_telemetry(db, run_id, _int_arg("max_points", 2000, 10, 20000))
-    return jsonify(run=run, count=len(rows), rows=rows)
+    return jsonify(run=_named(run), count=len(rows), rows=rows)
 
 
 @bp.get("/<int:run_id>.csv")
@@ -144,6 +161,7 @@ def csv_export(run_id):
     if not run:
         return jsonify(error="run not found"), 404
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in (run.get("label") or ""))[:40]
-    name = f"run{run_id}_{run['started_at']:%Y%m%d-%H%M}{'_' + safe if safe else ''}.csv"
+    oven = "".join(c if c.isalnum() else "-" for c in _svc().ovens.names().get(run["oven_id"], "")).strip("-")
+    name = f"run{run_id}_{oven + '_' if oven else ''}{run['started_at']:%Y%m%d-%H%M}{'_' + safe if safe else ''}.csv"
     return Response(RN.iter_run_csv(db, run_id, CSV_COLUMNS), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

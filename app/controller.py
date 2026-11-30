@@ -80,55 +80,90 @@ class _Base:
         return data
 
 
-class ModbusController(_Base):
+class Bus:
+    """One RS-485 port shared by every oven on it: one serial object, one lock, so only one
+    transaction is on the wire at a time. Ovens are told apart by their Modbus address."""
+
     def __init__(self, cfg):
-        super().__init__()
         self.cfg = cfg
-        self.inst = None
+        self.lock = threading.RLock()
+        self.port = None
 
-    def connect(self):
-        import minimalmodbus
+    def open(self):
         import serial
-
         with self.lock:
-            self.close()
+            if self.port is not None and self.port.is_open:
+                return self.port
             # Own Serial object, configured in one step: minimalmodbus would otherwise share a cached
             # port object per device name, and one failed reconfiguration would poison later opens.
-            port = serial.Serial(
+            self.port = serial.Serial(
                 port=self.cfg.SERIAL_PORT, baudrate=self.cfg.SERIAL_BAUD, bytesize=8,
                 parity={"N": serial.PARITY_NONE, "E": serial.PARITY_EVEN, "O": serial.PARITY_ODD}[self.cfg.SERIAL_PARITY],
                 stopbits=self.cfg.SERIAL_STOPBITS, timeout=self.cfg.SERIAL_TIMEOUT, write_timeout=2.0,
                 exclusive=True)
-            try:
-                inst = minimalmodbus.Instrument(port, self.cfg.MODBUS_ADDRESS, mode=minimalmodbus.MODE_RTU)
-            except Exception:
-                port.close()
-                raise
+            log.info("Opened %s @ %d %s", self.cfg.SERIAL_PORT, self.cfg.SERIAL_BAUD, self.cfg.SERIAL_PARITY)
+            return self.port
+
+    def close(self):
+        with self.lock:
+            if self.port is not None:
+                try:
+                    self.port.close()
+                except Exception:
+                    pass
+                self.port = None
+
+
+class ModbusController(_Base):
+    """One Protocol 3 at `address` on a (possibly shared) bus."""
+
+    def __init__(self, cfg, address=None, bus=None):
+        super().__init__()
+        self.cfg = cfg
+        self.bus = bus or Bus(cfg)
+        self.lock = self.bus.lock               # every oven on the bus shares the lock
+        self.address = int(address if address is not None else cfg.MODBUS_ADDRESS)
+        self.inst = None
+
+    def connect(self):
+        import minimalmodbus
+        with self.lock:
+            port = self.bus.open()
+            inst = minimalmodbus.Instrument(port, self.address, mode=minimalmodbus.MODE_RTU)
             inst.clear_buffers_before_each_transaction = True
             inst.close_port_after_each_call = False
             self.inst = inst
-            log.info("Opened %s @ %d %s, slave %d", self.cfg.SERIAL_PORT, self.cfg.SERIAL_BAUD,
-                     self.cfg.SERIAL_PARITY, self.cfg.MODBUS_ADDRESS)
 
     def close(self):
-        if self.inst is not None:
-            try:
-                self.inst.serial.close()
-            except Exception:
-                pass
-            self.inst = None
+        """Forget this oven's handle; the shared port stays open for the other ovens."""
+        self.inst = None
+
+    def close_bus(self):
+        self.inst = None
+        self.bus.close()
 
     def _retry(self, fn):
+        import minimalmodbus
+        import serial
         last = None
         for attempt in range(self.cfg.MODBUS_RETRIES + 1):
             try:
-                if self.inst is None:
+                if self.inst is None or self.bus.port is None or not self.bus.port.is_open:
                     self.connect()
                 return fn()
-            except Exception as e:  # minimalmodbus raises IOError / ValueError subclasses
+            except minimalmodbus.ModbusException as e:    # (an IOError) no/bad answer from this oven
                 last = e
                 time.sleep(0.05 * (attempt + 1))
-        raise ControllerError(f"Modbus error: {last}")
+            except (serial.SerialException, OSError) as e:
+                # the port itself failed (adapter unplugged...): reopen it on the next attempt
+                last = e
+                self.inst = None
+                self.bus.close()
+                time.sleep(0.2 * (attempt + 1))
+            except Exception as e:  # no answer / bad CRC from this oven: the port is fine
+                last = e
+                time.sleep(0.05 * (attempt + 1))
+        raise ControllerError(f"Modbus error (address {self.address}): {last}")
 
     def _read_raw(self, address, signed):
         return self._retry(lambda: self.inst.read_register(address, 0, functioncode=3, signed=signed))
@@ -137,13 +172,13 @@ class ModbusController(_Base):
         """Raw RTU function 23 (minimalmodbus has no read/write-multiple). Commands that change the
         controller (idempotent=False) are never re-sent automatically: a repeated WS would add a segment."""
         from .profile_proto import ModbusException, check_crc, fc23_frame
-        frame = fc23_frame(self.cfg.MODBUS_ADDRESS, read_qty, write_bytes)
+        frame = fc23_frame(self.address, read_qty, write_bytes)
         tries = (self.cfg.MODBUS_RETRIES + 1) if idempotent else 1
         last = None
         with self.lock:
             for attempt in range(tries):
                 try:
-                    if self.inst is None:
+                    if self.inst is None or self.bus.port is None or not self.bus.port.is_open:
                         self.connect()
                     port = self.inst.serial
                     old_timeout = port.timeout
@@ -156,7 +191,7 @@ class ModbusController(_Base):
                         head = port.read(2)
                         if len(head) < 2:
                             raise ControllerError("no answer to profile command (timeout)")
-                        if head[0] != self.cfg.MODBUS_ADDRESS:
+                        if head[0] != self.address:
                             raise ControllerError(f"answer from unexpected address {head[0]}")
                         if head[1] == 0x97:
                             rest = port.read(3)
@@ -177,9 +212,14 @@ class ModbusController(_Base):
                         port.timeout = old_timeout
                 except ModbusException:
                     raise
-                except Exception as e:
+                except ControllerError as e:          # this oven answered badly or not at all
                     last = e
                     time.sleep(0.05 * (attempt + 1))
+                except Exception as e:                # the port itself: reopen next time
+                    last = e
+                    self.inst = None
+                    self.bus.close()
+                    time.sleep(0.2 * (attempt + 1))
         raise ControllerError(f"profile command failed: {last}")
 
     def _write_raw(self, address, value):
@@ -190,10 +230,11 @@ class ModbusController(_Base):
 class SimulatedController(_Base):
     """First-order oven model so the app can be developed without hardware."""
 
-    def __init__(self, cfg=None):
+    def __init__(self, cfg=None, address=1, bus=None):
         super().__init__()
+        self.address = address
         self.regs = {}
-        self.pv = 25.0
+        self.pv = 25.0 + 3 * ((address or 1) - 1)       # several simulated ovens look different
         self.last = time.monotonic()
         self.profile_t0 = None
         self.segment_s = float(os.getenv("P3_SIM_SEGMENT_S", "120"))
@@ -315,8 +356,7 @@ def _sim_fc23(self, read_qty, write_bytes, idempotent=True):
 SimulatedController.fc23 = _sim_fc23
 
 
-def make_controller(cfg):
+def make_controller(cfg, address=None, bus=None):
     if cfg.simulator:
-        log.warning("SERIAL_PORT=SIMULATOR - using simulated controller")
-        return SimulatedController(cfg)
-    return ModbusController(cfg)
+        return SimulatedController(cfg, address or 1)
+    return ModbusController(cfg, address, bus)

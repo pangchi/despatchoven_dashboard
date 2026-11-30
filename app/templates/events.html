@@ -5,7 +5,7 @@
 <title>Protocol 3 Monitor · Event log</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-multi="{{ 1 if multi_oven else '' }}">
 {% with active='events', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <section class="sevbar" id="sevbar" aria-label="Filter by severity">
@@ -25,7 +25,9 @@
       <button type="button" data-cat="access">Access</button>
       <button type="button" data-cat="system">System</button>
     </div>
-    <label>Search <input name="q" placeholder="text, user, alarm no., IP…" maxlength="100"></label>
+{% if multi_oven %}<label>Oven
+      <select name="oven"><option value="">All ovens</option>{% for o in ovens %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></label>
+    {% endif %}<label>Search <input name="q" placeholder="text, user, alarm no., IP…" maxlength="100"></label>
     <label>Source <input name="source" placeholder="api:, web:, controller" maxlength="64" class="mid"></label>
     <label>From <input name="from" type="datetime-local"></label>
     <label>To <input name="to" type="datetime-local"></label>
@@ -43,7 +45,7 @@
     </div>
     <div class="tablewrap">
       <table class="evtable">
-        <thead><tr><th>Time</th><th>Severity</th><th>Category</th><th>Event</th><th>Source</th></tr></thead>
+        <thead><tr><th>Time</th><th>Severity</th>{% if multi_oven %}<th>Oven</th>{% endif %}<th>Category</th><th>Event</th><th>Source</th></tr></thead>
         <tbody id="rows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
       </table>
     </div>

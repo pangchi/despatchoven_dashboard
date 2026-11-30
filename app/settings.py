@@ -18,11 +18,10 @@ BAUD_RATES = [4800, 9600, 19200, 38400, 57600, 115200]   # E-106 1.4.2
 
 # key, section, label, type, options/limits, help
 FIELDS = [
-    ("SERIAL_PORT", "serial", "Serial port", "port", {}, "RS-485 adapter. Prefer /dev/serial/by-id/... (stable across reboots). SIMULATOR = no hardware."),
-    ("SERIAL_BAUD", "serial", "Baud rate", "choice", {"options": BAUD_RATES}, "Must match the controller: Configuration Menu > Comms > Data rate."),
+    ("SERIAL_PORT", "serial", "Serial port", "port", {}, "RS-485 adapter shared by every oven on the bus. Prefer /dev/serial/by-id/... (stable across reboots). SIMULATOR = no hardware."),
+    ("SERIAL_BAUD", "serial", "Baud rate", "choice", {"options": BAUD_RATES}, "Must match every controller on the bus: Configuration Menu > Comms > Data rate."),
     ("SERIAL_PARITY", "serial", "Parity", "choice", {"options": ["N", "E", "O"]}, "N = none, E = even, O = odd."),
     ("SERIAL_STOPBITS", "serial", "Stop bits", "choice", {"options": [1, 2]}, ""),
-    ("MODBUS_ADDRESS", "serial", "Modbus address", "int", {"min": 1, "max": 255}, "Controller's Comms > Modbus address."),
     ("SERIAL_TIMEOUT", "serial", "Timeout (s)", "float", {"min": 0.05, "max": 5, "step": 0.05}, "Wait per request."),
     ("MODBUS_RETRIES", "serial", "Retries", "int", {"min": 0, "max": 5}, "Extra attempts before a read counts as failed."),
 
@@ -60,7 +59,7 @@ FIELDS = [
     ("LOG_LEVEL", "control", "App log level", "choice", {"options": ["DEBUG", "INFO", "WARNING", "ERROR"]}, ""),
 ]
 SECTIONS = [
-    ("serial", "Controller connection (RS-485 / Modbus RTU)"),
+    ("serial", "RS-485 bus (Modbus RTU)"),
     ("db", "Database (PostgreSQL)"),
     ("sampling", "Sampling & logging"),
     ("storage", "Storage & purge"),
@@ -68,8 +67,7 @@ SECTIONS = [
     ("control", "Control & safety"),
 ]
 FIELD = {f[0]: f for f in FIELDS}
-SERIAL_KEYS = {"SERIAL_PORT", "SERIAL_BAUD", "SERIAL_PARITY", "SERIAL_STOPBITS", "MODBUS_ADDRESS",
-               "SERIAL_TIMEOUT", "MODBUS_RETRIES"}
+SERIAL_KEYS = {"SERIAL_PORT", "SERIAL_BAUD", "SERIAL_PARITY", "SERIAL_STOPBITS", "SERIAL_TIMEOUT", "MODBUS_RETRIES"}
 DB_KEYS = {"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"}
 
 
@@ -280,6 +278,14 @@ def serial_params(cfg, data):
     for key in SERIAL_KEYS:
         if key in data and data[key] not in (None, ""):
             setattr(p, key, _coerce(key, data[key]))
+    p.MODBUS_ADDRESS = cfg.MODBUS_ADDRESS
+    if data.get("address") not in (None, ""):          # which oven to talk to
+        try:
+            p.MODBUS_ADDRESS = int(data["address"])
+        except (TypeError, ValueError):
+            raise SettingsError("Modbus address must be a whole number")
+        if not 1 <= p.MODBUS_ADDRESS <= 255:
+            raise SettingsError("Modbus address must be 1-255")
     if str(p.SERIAL_PORT).upper() == "SIMULATOR":
         p.SERIAL_PORT = "SIMULATOR"
     elif not str(p.SERIAL_PORT).startswith("/dev/"):
@@ -291,13 +297,38 @@ def serial_params(cfg, data):
 def _open(params):
     from .controller import ModbusController, SimulatedController
     if params.simulator:
-        return SimulatedController(params)
-    ctl = ModbusController(params)
+        return SimulatedController(params, params.MODBUS_ADDRESS)
+    ctl = ModbusController(params, params.MODBUS_ADDRESS)       # its own Bus: the shared one is closed
     try:
         ctl.connect()
     except Exception as e:
         raise SettingsError(f"cannot open {params.SERIAL_PORT}: {e}")
     return ctl
+
+
+def _close(ctl):
+    (getattr(ctl, "close_bus", None) or ctl.close)()
+
+
+def scan_bus(bus_ctl_factory, addresses, deadline_s=45):
+    """Ask each address for its PV. bus_ctl_factory(address) -> controller on the open bus."""
+    found, t_end, tried = [], time.monotonic() + deadline_s, 0
+    for a in addresses:
+        if time.monotonic() > t_end:
+            return {"found": found, "tried": tried, "complete": False, "error": "time limit reached"}
+        tried += 1
+        ctl = bus_ctl_factory(a)
+        try:
+            pv = ctl.read(R.READ_MAP["pv"])
+            info = {}
+            try:
+                info = ctl.read_info()
+            except Exception:
+                pass
+            found.append({"address": a, "pv": pv, "units": info.get("units_label", "")})
+        except Exception:
+            pass
+    return {"found": found, "tried": tried, "complete": True}
 
 
 def test_serial(params):
@@ -313,7 +344,7 @@ def test_serial(params):
                 "mode": R.CURRENT_MODE.get(mode, str(mode)),
                 "ms": int((time.monotonic() - t0) * 1000)}
     finally:
-        ctl.close()
+        _close(ctl)
 
 
 def detect_serial(params, deadline_s=40):
@@ -348,7 +379,7 @@ def detect_serial(params, deadline_s=40):
             except Exception:
                 pass
             finally:
-                ctl.close()
+                _close(ctl)
     return {"found": False, "tried": tried,
             "error": f"no answer at address {params.MODBUS_ADDRESS} - check wiring (19 -, 20 +, 21 common), "
                      "address, and that Modbus is enabled (firmware 2.3+)"}

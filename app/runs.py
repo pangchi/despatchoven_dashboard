@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS runs (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS runs_started_idx ON runs (started_at DESC);
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS oven_id smallint NOT NULL DEFAULT 1;   -- 3.0: several ovens
+CREATE INDEX IF NOT EXISTS runs_oven_idx ON runs (oven_id, started_at DESC);
 
 CREATE TABLE IF NOT EXISTS app_state (     -- small persistent values, e.g. the label for the next run
     key        text PRIMARY KEY,
@@ -65,7 +67,7 @@ SELECT count(*)                                         AS samples,
 FROM t
 """
 
-RUN_COLS = "id, started_at, ended_at, mode, profile, label, notes, started_by, end_reason, end_approx, resumed, stats"
+RUN_COLS = "id, oven_id, started_at, ended_at, mode, profile, label, notes, started_by, end_reason, end_approx, resumed, stats"
 
 
 def run_mode(s):
@@ -104,8 +106,8 @@ def _clean(v):
 class RunTracker:
     PENDING_TTL = 120          # s: a start command / next-run label applies to a run starting this soon
 
-    def __init__(self, db, cfg):
-        self.db, self.cfg = db, cfg
+    def __init__(self, db, cfg, oven_id=1):
+        self.db, self.cfg, self.oven_id = db, cfg, oven_id
         self.lock = threading.Lock()
         self.run = None        # {"id", "mode", "profile", "started_at", "last_running_ts", "restored"}
         self._loaded = False
@@ -126,12 +128,17 @@ class RunTracker:
             self.next_label = (label, time.monotonic()) if label else None
             self._save_next_label()
 
+    @property
+    def _label_key(self):
+        return "next_run_label" if self.oven_id == 1 else f"next_run_label:{self.oven_id}"
+
     def _save_next_label(self):
         """Persist the pending label so it survives a monitor restart."""
         try:
             label = self.next_label[0] if self.next_label else None
-            self._exec("""INSERT INTO app_state (key, value) VALUES ('next_run_label', %s)
-                          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""", (label,))
+            self._exec("""INSERT INTO app_state (key, value) VALUES (%s, %s)
+                          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""",
+                       (self._label_key, label))
         except Exception as e:
             log.warning("could not store next-run label: %s", e)
 
@@ -188,15 +195,16 @@ class RunTracker:
 
     def _load_open_run(self):
         try:
-            st = self._exec("SELECT value FROM app_state WHERE key = 'next_run_label'", fetch=True)
+            st = self._exec("SELECT value FROM app_state WHERE key = %s", (self._label_key,), fetch=True)
             if st and st["value"] and not self.next_label:
                 self.next_label = (st["value"], time.monotonic())
-            row = self._exec("SELECT id, started_at, mode, profile FROM runs WHERE ended_at IS NULL "
-                             "ORDER BY started_at DESC LIMIT 1", fetch=True)
+            row = self._exec("SELECT id, started_at, mode, profile FROM runs WHERE ended_at IS NULL AND oven_id = %s "
+                             "ORDER BY started_at DESC LIMIT 1", (self.oven_id,), fetch=True)
             # any older open runs are leftovers: close them at their last sample
             self._exec("""UPDATE runs r SET ended_at = coalesce((SELECT max(ts) FROM telemetry WHERE run_id = r.id), r.started_at),
                                      end_reason = 'interrupted', end_approx = true, updated_at = now()
-                          WHERE ended_at IS NULL AND id <> %s""", (row["id"] if row else -1,))
+                          WHERE ended_at IS NULL AND oven_id = %s AND id <> %s""",
+                       (self.oven_id, row["id"] if row else -1))
         except Exception as e:
             log.warning("could not load open run: %s", e)
             return
@@ -222,9 +230,10 @@ class RunTracker:
 
     def _insert_run(self, run):
         try:
-            row = self._exec("INSERT INTO runs (started_at, mode, profile, label, started_by) "
-                             "VALUES (%s,%s,%s,%s,%s) RETURNING id",
-                             (run["started_at"], run["mode"], run["profile"], run.get("label"), run.get("started_by")),
+            row = self._exec("INSERT INTO runs (oven_id, started_at, mode, profile, label, started_by) "
+                             "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+                             (self.oven_id, run["started_at"], run["mode"], run["profile"], run.get("label"),
+                              run.get("started_by")),
                              fetch=True)
             run["id"] = row["id"]
             log.info("Run %s started: %s%s by %s", run["id"], run["mode"],
@@ -291,8 +300,11 @@ def _row(r):
     return out
 
 
-def list_runs(db, limit=50, offset=0, mode=None, profile=None, result=None, q=None, start=None, end=None):
+def list_runs(db, limit=50, offset=0, mode=None, profile=None, result=None, q=None, start=None, end=None,
+              oven=None):
     where, args = [], []
+    if oven is not None:
+        where.append("oven_id = %s"); args.append(oven)
     if mode:
         where.append("mode = %s"); args.append(mode)
     if profile is not None:

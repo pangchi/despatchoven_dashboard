@@ -5,11 +5,13 @@
 <title>Protocol 3 Monitor · Runs</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-multi="{{ 1 if multi_oven else '' }}">
 {% with active='runs', status='' %}{% include "_header.html" %}{% endwith %}
 <main>
   <form class="card filters" id="filters">
-    <label>Search <input name="q" placeholder="label or notes" maxlength="100"></label>
+{% if multi_oven %}<label>Oven
+      <select name="oven"><option value="">All ovens</option>{% for o in ovens %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></label>
+    {% endif %}<label>Search <input name="q" placeholder="label or notes" maxlength="100"></label>
     <label>Type
       <select name="mode"><option value="">All</option><option value="profile">Profile</option>
         <option value="manual">Manual</option><option value="timer">Timer</option></select></label>
@@ -25,7 +27,7 @@
     <div class="card-hdr"><h2 id="count">Runs</h2><span class="muted" id="range"></span></div>
     <div class="tablewrap">
       <table class="runs">
-        <thead><tr><th>#</th><th>Started</th><th>Duration</th><th>Program</th><th>Label</th><th>Result</th>
+        <thead><tr><th>#</th>{% if multi_oven %}<th>Oven</th>{% endif %}<th>Started</th><th>Duration</th><th>Program</th><th>Label</th><th>Result</th>
           <th class="num">Max PV</th><th class="num">Max over SP</th><th>Flags</th><th>Started by</th></tr></thead>
         <tbody id="rows"><tr><td colspan="10" class="muted">Loading…</td></tr></tbody>
       </table>

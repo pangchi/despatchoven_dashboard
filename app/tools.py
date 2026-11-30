@@ -63,8 +63,13 @@ def main(argv):
         from .config import Config
         from .controller import make_controller
         cfg = Config()
-        ctl = make_controller(cfg)
-        print(json.dumps({"info": ctl.read_info(), "snapshot": ctl.snapshot()}, indent=2, default=str))
+        address = int(argv[2]) if len(argv) > 2 else cfg.MODBUS_ADDRESS   # test-connection [modbus address]
+        ctl = make_controller(cfg, address)
+        try:
+            print(json.dumps({"address": address, "info": ctl.read_info(), "snapshot": ctl.snapshot()},
+                             indent=2, default=str))
+        finally:
+            (getattr(ctl, "close_bus", None) or ctl.close)()
     else:
         print(__doc__)
         sys.exit(1)

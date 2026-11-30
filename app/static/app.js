@@ -1,16 +1,19 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let units = "", rangeMin = 60, last = null;
+const OVEN = parseInt(document.body.dataset.oven || "1", 10);   // every call is about this oven
 
 async function api(path, body) {
   const opt = { headers: { "X-Requested-With": "p3-dashboard" }, credentials: "same-origin" };
   if (body !== undefined) {
     opt.method = "POST";
     opt.headers["Content-Type"] = "application/json";
-    opt.body = JSON.stringify(body);
+    opt.body = JSON.stringify({ ...body, oven: OVEN });
+  } else {
+    path += (path.includes("?") ? "&" : "?") + "oven=" + OVEN;
   }
   const r = await fetch("/api/v1" + path, opt);
-  if (r.status === 401) { location.href = "/login?next=/"; throw new Error("unauthorized"); }
+  if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname); throw new Error("unauthorized"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -90,7 +93,7 @@ function renderRun(r) {
     line.textContent = "No run in progress";
     $("runlabel-lbl").textContent = "Label for next run";
     if (!editing) input.value = runState.next_label || "";
-    link.textContent = "All runs →"; link.href = "/runs";
+    link.textContent = "All runs →"; link.href = "/runs?oven=" + OVEN;
   }
 }
 $("labelform").onsubmit = async (e) => {
