@@ -370,3 +370,13 @@ header.topbar .tag { white-space: nowrap; }
 .progress .pstats { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); margin-top: 4px; }
 .progress .pstats b { color: var(--fg, inherit); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .progress p { margin: 0; }
+
+/* ---------- 3.2: software update ---------- */
+#sec_update .update { display: grid; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#sec_update .btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+#sec_update .updavail { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+#sec_update pre.changes { max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; margin: 0;
+  background: var(--bg); padding: 8px; border-radius: 6px; }
+#sec_update .ok { color: var(--ok); } #sec_update .err { color: var(--bad); }
+.warntext { color: var(--warn); }
+.updtag { text-decoration: none; }

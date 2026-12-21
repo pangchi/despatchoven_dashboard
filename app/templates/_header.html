@@ -15,6 +15,7 @@
     {% if status in ('full', 'conn') %}<span id="conn" class="tag">connecting…</span>{% endif %}
     {% if status == 'full' %}<span id="dbtag" class="tag">DB</span>{% endif %}
     <span class="ver" title="Protocol 3 Monitor version">v{{ app_version }}</span>
+    {% if update_available and who and who.kind == 'password' %}<a class="tag warn updtag" href="{{ url_for('web.settings_page') }}#sec_update" title="A new version is available">update {{ update_available }}</a>{% endif %}
     {% include "_userbox.html" %}
   </div>
 </header>

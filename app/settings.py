@@ -57,6 +57,9 @@ FIELDS = [
     ("SETPOINT_MIN", "control", "Setpoint min", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Extra limit on top of the controller's own SP min. Blank = controller limit only."),
     ("SETPOINT_MAX", "control", "Setpoint max", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Blank = controller limit only."),
     ("LOG_LEVEL", "control", "App log level", "choice", {"options": ["DEBUG", "INFO", "WARNING", "ERROR"]}, ""),
+    ("UPDATE_CHECK", "update", "Check for updates", "bool", {}, "Look on GitHub for a new version every 6 hours and show it here and in the header."),
+    ("AUTO_UPDATE", "update", "Install updates automatically", "bool", {}, "Install a new version by itself in the hour below - only while no oven has a run in progress. The app restarts (about 10 s without live data)."),
+    ("AUTO_UPDATE_HOUR", "update", "Automatic update hour", "int", {"min": 0, "max": 23}, "Local time on this computer, 0-23 (3 = between 03:00 and 04:00)."),
 ]
 SECTIONS = [
     ("serial", "RS-485 bus (Modbus RTU)"),
@@ -65,6 +68,7 @@ SECTIONS = [
     ("storage", "Storage & purge"),
     ("security", "Login security"),
     ("control", "Control & safety"),
+    ("update", "Software update"),
 ]
 FIELD = {f[0]: f for f in FIELDS}
 SERIAL_KEYS = {"SERIAL_PORT", "SERIAL_BAUD", "SERIAL_PARITY", "SERIAL_STOPBITS", "SERIAL_TIMEOUT", "MODBUS_RETRIES"}

@@ -95,6 +95,7 @@ function render(data) {
     if (sec.id === "serial") return [card, ovensCard()];
     if (sec.id === "db") card.append(dbTools());
     if (sec.id === "security") card.append(lockTools());
+    if (sec.id === "update") card.firstChild.after(...updateTools());
     return card;
   });
   $("sections").replaceChildren(...out.flat());
@@ -449,3 +450,100 @@ status(); setInterval(status, 3000);
   new MutationObserver(sync).observe(c, { childList: true, characterData: true, subtree: true });
   sync();
 })();
+
+
+// ---------------------------------------------------------------- software update
+let upd = null;
+function updateTools() {
+  const box = el("div", { className: "update", id: "updbox" }, el("p", { className: "muted", textContent: "Loading…" }));
+  setTimeout(loadUpdate, 0);
+  return [box];
+}
+const when = (t) => t ? new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never";
+
+async function loadUpdate() {
+  try { upd = await api("/api/v1/settings/update"); } catch (e) { upd = { problem: e.message }; }
+  drawUpdate();
+  if (upd.busy) setTimeout(loadUpdate, 2000);
+}
+
+function drawUpdate(msg) {
+  const box = $("updbox"); if (!box) return;
+  const u = upd || {};
+  const kids = [];
+  const ver = el("div", { className: "updver" },
+    el("span", {}, "Installed ", el("b", { textContent: "v" + (u.version || "?") })),
+    u.commit ? el("span", { className: "muted small", textContent: ` · ${u.commit} · ${when(u.commit_date)}` }) : "");
+  kids.push(ver);
+  if (u.problem) {
+    kids.push(el("p", { className: "result err", textContent: u.problem }));
+    box.replaceChildren(...kids); return;
+  }
+  const check = el("button", { type: "button", className: "btn", textContent: "Check now", disabled: !!u.busy });
+  check.onclick = async () => {
+    check.disabled = true; drawUpdate("Asking GitHub…");
+    try { upd = await api("/api/v1/settings/update/check", {}); drawUpdate(upd.available ? "" : "You have the latest version."); }
+    catch (e) { await loadUpdate(); drawUpdate("✗ " + e.message); }
+  };
+  kids.push(el("div", { className: "btns" }, check,
+    el("span", { className: "muted small", textContent: `Last checked: ${when(u.last_check)}${u.check_error ? " – " + u.check_error : ""}` })));
+  if (u.dirty && u.dirty.length)
+    kids.push(el("p", { className: "result err", textContent: "Files changed on this computer (an update would overwrite them): " + u.dirty.join(", ") }));
+  if (u.busy) kids.push(el("p", { className: "result busy", textContent: u.busy === "restarting" ? "Restarting… this page reloads by itself." : u.busy + "…" }));
+  const a = u.available;
+  if (a) {
+    const inst = el("button", { type: "button", className: "btn primary", textContent: `Update to v${a.version}`, disabled: !!u.busy });
+    inst.onclick = () => doInstall("/api/v1/settings/update/install", `Update to v${a.version}?`, inst);
+    kids.push(el("div", { className: "updavail" },
+      el("div", {}, el("b", { textContent: `v${a.version} is available` }),
+        el("span", { className: "muted small", textContent: ` · ${a.behind} change${a.behind > 1 ? "s" : ""}${a.requirements ? " · installs Python packages" : ""}` })),
+      a.changes ? el("pre", { className: "changes", textContent: a.changes }) : "",
+      u.runs_in_progress && u.runs_in_progress.length
+        ? el("p", { className: "small warntext", textContent: `Run in progress on ${u.runs_in_progress.join(", ")}: the ovens keep running, but there is a gap of about 10 s in live data and logging while the app restarts.` }) : "",
+      el("div", { className: "btns" }, inst)));
+  }
+  if (u.last_result) {
+    const r = u.last_result;
+    kids.push(el("p", { className: "small " + (r.ok ? "ok" : "err"),
+      textContent: r.ok ? `Last update: v${r.from} → v${r.to}, ${when(r.ts)}${r.note ? " – " + r.note : ""}` : "Last update failed: " + r.error }));
+  }
+  if (u.previous && u.previous.version) {
+    const rb = el("button", { type: "button", className: "btn tiny", textContent: `Roll back to v${u.previous.version}`, disabled: !!u.busy });
+    rb.onclick = () => doInstall("/api/v1/settings/update/rollback", `Go back to v${u.previous.version}?`, rb);
+    kids.push(el("div", { className: "btns" }, rb));
+  }
+  if (msg) kids.push(el("p", { className: "small " + (msg.startsWith("✗") ? "err" : "muted"), textContent: msg }));
+  box.replaceChildren(...kids);
+}
+
+async function doInstall(path, question, btn) {
+  if (!confirm(question + " The app restarts afterwards (about 10 s).")) return;
+  btn.disabled = true;
+  const send = (body) => fetch(path, { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "p3-dashboard" }, body: JSON.stringify(body) });
+  try {
+    let r = await send({});
+    let j = await r.json().catch(() => ({}));
+    if (r.status === 409 && j.needs_confirm) {
+      if (!confirm(`A run is in progress on ${j.runs_in_progress.join(", ")}. The ovens keep running; live data and logging pause for about 10 s. Continue?`)) { btn.disabled = false; return; }
+      r = await send({ confirm_runs: true }); j = await r.json().catch(() => ({}));
+    }
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    upd = { ...upd, busy: "restarting", available: null };
+    drawUpdate(`Installed v${j.to}. Restarting…`);
+    waitForRestart(j.to);
+  } catch (e) { await loadUpdate(); drawUpdate("✗ " + e.message); }
+}
+
+async function waitForRestart(version) {
+  const t0 = Date.now();
+  await new Promise((ok) => setTimeout(ok, 4000));
+  while (Date.now() - t0 < 120000) {
+    try {
+      const h = await (await fetch("/api/v1/health", { cache: "no-store" })).json();
+      if (h.version === version) { location.reload(); return; }
+    } catch (e) { /* still restarting */ }
+    await new Promise((ok) => setTimeout(ok, 2000));
+  }
+  drawUpdate("✗ The app has not come back after 2 minutes. Check on the Pi: journalctl -u oven-dashboard -n 50");
+}

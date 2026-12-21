@@ -23,6 +23,7 @@ Protocol 3 (addr 3) ─┘
 - **Event log** page: alarms, high-limit trips, sensor breaks and front-panel changes detected from the controller, plus every remote command, run, settings change, sign-in and system event. Each has a category and severity, and the page has filters, search, live updates and CSV export.
 - **Profile editor**: read, create, edit, copy, delete, back up and restore the controller's ramp/soak profiles, with a setpoint preview. Writing is off until you switch it on, every change is backed up first and read back to verify, and nothing can be written while a profile runs.
 - **Run log**: every profile, manual and timer run is recorded with its start, end, result (completed / aborted / stopped …), profile number, lot label, notes and summary stats. It has its own chart, with profile segments and holds marked, plus a CSV export.
+- **Software update from the UI** (Settings › Software update): check GitHub, see what's new, update and roll back with one click, or install automatically at night when no run is going.
 - **Settings page** in the dashboard: serial/Modbus connection with *Test connection* and *Auto-detect baud / parity*, database with *Test database*, sampling, purge and control limits. Saved to `.env` and applied live, with no restart.
 - Starts even when the database is unreachable, so you can fix it from Settings; it reconnects every 30 s on its own.
 - `SERIAL_PORT=SIMULATOR` runs a simulated oven for development without hardware.
@@ -46,7 +47,7 @@ The version lives in the **`VERSION`** file in the project root, and everything 
 | `setup.sh`, `install-service.sh`, service log on start, audit log `startup` event | the version being installed / started |
 
 Static files are served as `app.js?v=1.4.1`, so browsers load fresh JS/CSS after an update instead of a cached old copy.
-To release a new version: change `VERSION`, add a section to `CHANGELOG.md`, then restart the service.
+To release a new version: change `VERSION`, add a section to `CHANGELOG.md`, commit and push to `main`; Pis pick it up from Settings › Software update (see [Software update](#software-update-settings--software-update)).
 
 ```bash
 curl -s http://<pi>:8000/api/v1/health      # {"ok":true,...,"version":"1.4.1"}
@@ -350,6 +351,43 @@ The page:
 
 Events are stored in the `events` table and purged together with telemetry when the disk fills. The upgrade from v1.4 adds `category` and `severity` columns and fills them in for existing events.
 
+## Software update (Settings › Software update)
+
+The app can update itself from GitHub (`pangchi/despatchoven_dashboard`, branch `main`).
+
+**One-time setup on the Pi** – the app folder has to be a git copy. If it was installed from a zip:
+
+```bash
+sudo apt update && sudo apt install -y git
+cd /opt/oven-dashboard
+OWNER=$(stat -c %U .)                                   # the service user owns the folder
+sudo cp .env /root/oven-dashboard.env.backup            # safety copy of your settings
+sudo -u $OWNER git init -q
+sudo -u $OWNER git remote add origin https://github.com/pangchi/despatchoven_dashboard.git
+sudo -u $OWNER git fetch origin main
+sudo -u $OWNER git reset --hard origin/main             # .env and venv/ are untouched (.gitignore)
+sudo -u $OWNER git branch -M main && sudo -u $OWNER git branch -u origin/main
+sudo systemctl restart oven-dashboard
+```
+
+Run git as the folder's owner (as above): the app runs as that user and must be able to update the folder itself.
+
+**In the UI** – Settings › Software update shows the installed version and commit, *Check now*, and when a newer version exists: its CHANGELOG entries and **Update to vX**. Password sign-in only (API keys and passwordless local access cannot update). The header shows an orange "update x.y.z" tag when one is available.
+
+What *Update* does:
+
+1. Refuses if files were changed on the Pi (it lists them; undo with `git checkout -- <file>`) or if the Pi has its own commits.
+2. `git merge --ff-only origin/main`.
+3. `pip install -r requirements.txt` into the venv – only if that file changed.
+4. Loads the new code in a separate Python process. If that or pip fails, the folder goes back to the previous commit and nothing restarts.
+5. Restarts: the app stops gunicorn and systemd (`Restart=always`) starts it again – about 10 s without live data. The page waits and reloads itself on the new version. (Not under systemd: gunicorn reloads its worker instead.)
+
+While an oven has a run in progress you are asked to confirm first: the controllers keep running the profile by themselves, only live data and logging pause for the restart, and the run continues in the run log afterwards.
+
+**Roll back** – after an update, *Roll back to vX* returns to the version before (same checks, same restart). From the shell: `sudo -u $(stat -c %U .) git reset --hard <commit>` then restart; the event log's `update_installed` entry has the commits.
+
+**Automatic** – *Check for updates* (on by default) looks every 6 hours. *Install updates automatically* (off by default) installs a new version during *Automatic update hour* (local time, default 03:00–04:00), only when no oven has a run in progress; otherwise it waits for the next day's window. Events: `update_available`, `update_installed`, `update_completed`, `update_failed`, `update_rolled_back`.
+
 ## Profile progress and estimated finish
 
 While a profile is running, held or delayed, the dashboard's Run card shows two progress bars:
@@ -448,6 +486,9 @@ All credentials live in `.env` (`chmod 600`, excluded by `.gitignore`); `.env.ex
 | `CONTROL_ENABLED` | true | `false` = monitor-only, all control endpoints return 403 |
 | `ALLOW_HIGH_LIMIT_WRITE` | false | Enables `POST /control/high-limit` |
 | `SETPOINT_MIN` / `SETPOINT_MAX` | blank | Extra clamp on top of the controller's own SP limits |
+| `UPDATE_CHECK` | true | Look for a new version on GitHub every 6 h |
+| `AUTO_UPDATE` / `AUTO_UPDATE_HOUR` | false / 3 | Install new versions automatically in that local hour, only when no run is in progress |
+| `UPDATE_BRANCH` | main | Branch to follow |
 
 **"Active"** means manual or timer running, profile running/held/delayed, output power > 0, or PV above `IDLE_PV_THRESHOLD`.
 
@@ -526,6 +567,10 @@ Settings endpoints (**dashboard login only**, API keys get `401`; writes need `X
 | `PUT /settings/ovens` | `{"ovens":[{"id":1,"name":"…","address":1,"enabled":true},{"name":"New","address":4}]}` | Replace the list (display order). No `id` = new oven; left out = removed. Applied live |
 | `POST /settings/ovens/test` | `{"address":2}` | Read one address on the bus |
 | `POST /settings/ovens/scan` | `{"from":1,"to":16}` | Find controllers (≤ 64 addresses per scan) |
+| `GET /settings/update` | – | Installed version/commit, available update with changelog, last result |
+| `POST /settings/update/check` | – | Look on GitHub now |
+| `POST /settings/update/install` | `{"confirm_runs":true}` if a run is in progress (else `409`) | Update and restart |
+| `POST /settings/update/rollback` | same | Back to the version before the last update |
 | `POST /settings/test-db` | DB fields (optional) | Connection test |
 
 Errors: `400` bad input / wrong mode, `401` no or bad key, `403` control disabled, `502` controller did not respond or write-verify failed, `503` database unavailable.
@@ -559,6 +604,7 @@ app/
   registers.py    Modbus register map (edit here if addresses differ)
   controller.py   Modbus RTU client (minimalmodbus) + simulator
   ovens.py        oven list (OVENS), per-oven controller / live state / runs / profiles, ?oven= helpers
+  updater.py      software update: git fetch / fast-forward, pip, import check, restart, roll back, auto window
   poller.py       one loop over the bus: polls each oven in turn, backoff for silent ovens, housekeeping
   db.py           PostgreSQL schema, partitions, queries
   purge.py        disk / retention purge

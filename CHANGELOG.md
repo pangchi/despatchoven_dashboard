@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.2.0] - 2026-12-21
+
+### Added
+- **Software update from the UI** – Settings › Software update: installed version and commit, *Check now*, the
+  CHANGELOG of what's new, **Update to vX** and **Roll back**. The header shows "update x.y.z" when one is available.
+  - Update = `git merge --ff-only origin/main`, `pip install -r requirements.txt` only if it changed, an import check
+    of the new code in a separate process, then a restart (systemd brings the app back in about 10 s; the page
+    reloads itself). A failed pip or import check rolls the folder back and does not restart.
+  - Refuses when files were changed on the Pi; asks for confirmation while a run is in progress.
+  - Settings: *Check for updates* (every 6 h, on), *Install updates automatically* (off) and *Automatic update hour*
+    (default 3 = 03:00-04:00); automatic installs only happen when no oven has a run in progress.
+  - API: `GET /api/v1/settings/update`, `POST …/update/check`, `…/update/install`, `…/update/rollback`
+    (password session only).
+  - Events: `update_available`, `update_installed`, `update_completed`, `update_failed`, `update_rolled_back`.
+- README: one-time steps to turn an installed folder into a git copy.
+
+### Fixed
+- `.gitignore` now also covers `.env.bak` (holds the previous settings, including secrets).
+
 ## [3.1.0] - 2026-12-21
 
 ### Added

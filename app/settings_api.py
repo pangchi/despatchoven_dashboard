@@ -402,3 +402,56 @@ def scan_ovens():
     svc.db.log_event(g.actor, "settings_scan_bus", {"from": lo, "to": hi,
                                                     "found": [f["address"] for f in res["found"]]})
     return jsonify(res)
+
+
+# ---------------------------------------------------------------- software update
+def _updater():
+    return _svc().updater
+
+
+@bp.get("/update")
+@session_api
+def update_status():
+    return jsonify(_updater().status())
+
+
+@bp.post("/update/check")
+@session_api
+def update_check():
+    from .updater import UpdateError
+    try:
+        _updater().check(g.actor)
+    except UpdateError as e:
+        return jsonify(error=str(e), **_updater().status()), 502
+    return jsonify(_updater().status())
+
+
+@bp.post("/update/install")
+@session_api
+def update_install():
+    """Body: {"confirm_runs": true} is needed while an oven has a run in progress."""
+    from .updater import UpdateError
+    up = _updater()
+    busy = up.runs_in_progress()
+    if busy and not _json().get("confirm_runs"):
+        return jsonify(error="run in progress on " + ", ".join(busy), runs_in_progress=busy, needs_confirm=True), 409
+    try:
+        res = up.install(g.actor)
+    except UpdateError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(res)
+
+
+@bp.post("/update/rollback")
+@session_api
+def update_rollback():
+    from .updater import UpdateError
+    up = _updater()
+    busy = up.runs_in_progress()
+    if busy and not _json().get("confirm_runs"):
+        return jsonify(error="run in progress on " + ", ".join(busy), runs_in_progress=busy, needs_confirm=True), 409
+    try:
+        res = up.rollback(g.actor)
+    except UpdateError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(res)

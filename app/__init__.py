@@ -41,6 +41,8 @@ class Services:
         self.bus = Bus(cfg)
         self.ovens = OvenSet(self)
         self.poller = Poller(self)
+        from .updater import Updater
+        self.updater = Updater(self)
 
 
 def create_app(cfg=None):
@@ -98,7 +100,8 @@ def create_app(cfg=None):
         from flask import g
         ovens = svc.ovens.all()
         return {"app_version": __version__, "who": getattr(g, "user", None), "simulator": cfg.simulator,
-                "ovens": [o.spec() for o in ovens], "multi_oven": len(ovens) > 1}
+                "ovens": [o.spec() for o in ovens], "multi_oven": len(ovens) > 1,
+                "update_available": (svc.updater.available or {}).get("version")}
 
     @app.url_defaults
     def _static_cache_bust(endpoint, values):
@@ -117,6 +120,8 @@ def create_app(cfg=None):
     # Only one poller may own the serial port: run under ONE worker process.
     if cfg.START_POLLER:
         poller.start()
+        svc.updater.on_startup()          # log a finished update once the new version runs
+        svc.updater.start()
         log.info("Protocol 3 monitor %s started (port %s, %d oven(s))", __version__, cfg.SERIAL_PORT, len(specs))
     db.log_event("system", "startup", {"version": __version__, "port": cfg.SERIAL_PORT,
                                        "ovens": [f"{o['name']}@{o['address']}" for o in specs]})

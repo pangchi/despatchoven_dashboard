@@ -107,6 +107,11 @@ class Config:
         self.SETPOINT_MAX = _optfloat("SETPOINT_MAX")
 
         self.START_POLLER = _bool("START_POLLER", True)
+        # Software update from GitHub (Settings > Software update); needs the app folder to be a git copy
+        self.UPDATE_CHECK = _bool("UPDATE_CHECK", True)          # look for a new version every 6 h
+        self.AUTO_UPDATE = _bool("AUTO_UPDATE", False)           # and install it by itself
+        self.AUTO_UPDATE_HOUR = min(23, max(0, _int("AUTO_UPDATE_HOUR", 3)))   # local hour, only when no run is going
+        self.UPDATE_BRANCH = os.getenv("UPDATE_BRANCH", "main").strip() or "main"
         self.LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
     @property
