@@ -57,6 +57,12 @@ READ_MAP = {
     "relay_bits":       Reg(2170),             # bit0..4 relay 1..5
 }
 
+# Profile timing (E-106 2.8.4), seconds. Read as one block 8235-8239 only while a profile is running,
+# held or delayed; the start delay (8233) only while delayed. 8234 is undocumented and never read.
+PROFILE_TIMING_START = 8235
+PROFILE_TIMING = ("profile_elapsed", "profile_remaining", "segment_elapsed", "segment_remaining", "hold_total")
+START_DELAY = Reg(8233)
+
 # Alarm status registers (E-106 V2 sections 2.5.1-2.5.5). Fixed in 2.0.0: alarms 2-5 were mapped to the wrong blocks.
 ALARM_STATUS = {1: 6148, 2: 6164, 3: 6180, 4: 6196, 5: 6212}
 

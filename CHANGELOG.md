@@ -3,6 +3,21 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.1.0] - 2026-12-21
+
+### Added
+- **Profile progress on the dashboard**: while a profile runs, the Run card shows a progress bar for the profile
+  (elapsed, remaining, estimated finish time) and one for the current segment ("Segment 3 of 6 · dwell": elapsed,
+  remaining, when it ends). Held profiles show "paused" and the total time held; a start delay is added to the finish.
+- The ovens overview cards show the % done and "ends ~hh:mm".
+- `data.timing` in `/api/v1/status` and `/api/v1/ovens`: the controller's profile/segment elapsed and remaining
+  seconds, hold time, start delay, plus `progress`, `segment_progress`, `eta`, `segment_eta`.
+
+### Changed
+- The controller's profile timing registers (8235-8239, and 8233 while delayed) are read as one block, only while
+  a profile is active. A controller that refuses the block read is read register by register instead.
+- The simulator reports profile and segment timing and hold time.
+
 ## [3.0.1] - 2026-12-21
 
 ### Fixed

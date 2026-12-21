@@ -44,6 +44,19 @@
       </form>
       <a class="btn small" id="runlink" href="{{ url_for('web.runs_page', oven=oven.id) }}">All runs →</a>
     </div>
+    <div class="progress" id="progress" hidden>
+      <div class="prow">
+        <div class="phead"><b id="p-title">Profile</b><span class="muted small" id="p-note"></span></div>
+        <div class="meter big"><i id="p-bar"></i></div>
+        <div class="pstats"><span>Elapsed <b id="p-el">–</b></span><span>Remaining <b id="p-rem">–</b></span><span>Finishes <b id="p-eta">–</b></span></div>
+      </div>
+      <div class="prow">
+        <div class="phead"><b id="s-title">Segment</b></div>
+        <div class="meter big"><i id="s-bar"></i></div>
+        <div class="pstats"><span>Elapsed <b id="s-el">–</b></span><span>Remaining <b id="s-rem">–</b></span><span>Segment ends <b id="s-eta">–</b></span></div>
+      </div>
+      <p class="muted small">Times come from the controller. Ramps with holdback and hold segments that wait for the oven or an operator can make the run longer than estimated.</p>
+    </div>
   </section>
 
   <section class="card">

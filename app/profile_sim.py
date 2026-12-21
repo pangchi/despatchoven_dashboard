@@ -270,7 +270,8 @@ def setpoint_at(segments, t, start_sp):
     for i, s in enumerate(segments, 1):
         typ = s["type"]
         if typ in ("end", "repeat_end", "join"):
-            return {"sp": sp, "segment": i, "type_code": 7, "remaining": 0, "done": True}
+            return {"sp": sp, "segment": i, "type_code": 7, "remaining": 0, "done": True,
+                    "seg_elapsed": 0, "seg_remaining": 0}
         dur = 0.0
         if typ in ("ramp_time", "dwell"):
             dur = s["a"]
@@ -286,9 +287,12 @@ def setpoint_at(segments, t, start_sp):
             if typ in ("ramp_time", "ramp_rate"):
                 cur = sp + (s["b"] - sp) * f
                 code = 1 if s["b"] >= sp else 8
-                return {"sp": cur, "segment": i, "type_code": code, "remaining": max(0, total - t), "done": False}
-            return {"sp": sp, "segment": i, "type_code": 3, "remaining": max(0, total - t), "done": False}
+                return {"sp": cur, "segment": i, "type_code": code, "remaining": max(0, total - t), "done": False,
+                        "seg_elapsed": t - elapsed, "seg_remaining": elapsed + dur - t}
+            return {"sp": sp, "segment": i, "type_code": 3, "remaining": max(0, total - t), "done": False,
+                    "seg_elapsed": t - elapsed, "seg_remaining": elapsed + dur - t}
         elapsed += dur
         if typ in ("ramp_time", "ramp_rate"):
             sp = s["b"]
-    return {"sp": sp, "segment": len(segments), "type_code": 7, "remaining": 0, "done": True}
+    return {"sp": sp, "segment": len(segments), "type_code": 7, "remaining": 0, "done": True,
+            "seg_elapsed": 0, "seg_remaining": 0}

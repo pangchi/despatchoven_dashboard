@@ -41,7 +41,12 @@ function paint(o) {
   q(".oc-pw").textContent = fmt(d.power, 0) + " %";
   q(".oc-bar").style.width = Math.min(100, Math.max(0, d.power || 0)) + "%";
   let mode = d.mode_label || "–";
-  if (d.current_mode === 4) mode += ` · #${d.selected_profile} ${d.profile_status_label} · seg ${d.active_segment}`;
+  if (d.current_mode === 4) {
+    mode += ` · #${d.selected_profile} ${d.profile_status_label} · seg ${d.active_segment}`;
+    const tm = d.timing;
+    if (tm && tm.progress != null) mode += ` · ${Math.round(tm.progress)} %`;
+    if (tm && tm.eta) mode += ` · ends ~${new Date(tm.eta).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  }
   else if (d.current_mode === 3) mode += d.timer_status ? " · running · " + dur(d.timer_remaining) + " left" : " · stopped";
   else if (d.current_mode === 2) mode += d.manual_status ? " · running" : " · stopped";
   q(".oc-mode").textContent = mode;

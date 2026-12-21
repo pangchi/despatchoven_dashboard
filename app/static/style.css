@@ -361,3 +361,12 @@ header.topbar .tag { white-space: nowrap; }
 .tools label.inline { display: inline-flex; align-items: center; gap: 6px; }
 .plist .ovensel { margin-bottom: 8px; }
 .plist .ovensel select { flex: 1; min-width: 0; }
+
+/* ---------- 3.1: profile progress ---------- */
+.progress { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; display: grid; gap: 12px; }
+.progress[hidden] { display: none; }
+.progress .phead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.progress .meter.big { height: 10px; border-radius: 5px; }
+.progress .pstats { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.progress .pstats b { color: var(--fg, inherit); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.progress p { margin: 0; }

@@ -132,7 +132,7 @@ def oven_summary(svc, o):
                "state": m.state if m.comm_ok else None}
         keys = ("pv", "sp", "hl_pv", "power", "mode_label", "current_mode", "profile_status", "profile_status_label",
                 "selected_profile", "active_segment", "timer_remaining", "alarm_bits",
-                "hl_tripped", "sensor_break", "manual_status", "timer_status")
+                "hl_tripped", "sensor_break", "manual_status", "timer_status", "timing")
         out["data"] = {k: d.get(k) for k in keys} if d else None
     out["units"] = (o.ctl.info or {}).get("units_label", "")
     try:

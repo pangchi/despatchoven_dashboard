@@ -63,6 +63,7 @@ async function refreshStatus() {
   $("flags").replaceChildren(...flags.map(([t, c]) => { const s = document.createElement("span"); tag(s, t, c); return s; }));
 
   renderRun(st.run);
+  renderProgress(d);
 
   const rel = $("relays"); rel.replaceChildren();
   for (let i = 1; i <= 4; i++) {
@@ -72,6 +73,50 @@ async function refreshStatus() {
     b.onclick = () => act(`/control/relay`, { relay: i, on: !on }, `Relay ${i} → ${on ? "off" : "on"}`);
     rel.appendChild(b);
   }
+}
+
+// ---------------- profile progress (elapsed / remaining / estimated end) ----------------
+const profInfo = {};              // profile number -> {name, segments} read once per page from the controller
+async function profileInfo(n) {
+  if (profInfo[n] !== undefined) return profInfo[n];
+  profInfo[n] = null;              // one request at a time
+  try {
+    const p = await api("/profiles/" + n);
+    profInfo[n] = { name: p.name, segments: (p.segments || []).length };
+  } catch (e) { profInfo[n] = { name: "", segments: 0 }; }   // view-only or busy: show without the name
+  return profInfo[n];
+}
+function clock(iso) {
+  if (!iso) return "–";
+  const t = new Date(iso), now = new Date();
+  const hm = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000);
+  return days === 0 ? hm : days === 1 ? `${hm} tomorrow` : `${hm} ${t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}`;
+}
+function renderProgress(d) {
+  const tm = d.timing, box = $("progress");
+  if (d.current_mode !== 4 || !tm) { box.hidden = true; return; }
+  box.hidden = false;
+  const info = profInfo[d.selected_profile];
+  if (info === undefined) profileInfo(d.selected_profile);
+  $("p-title").textContent = `Profile #${d.selected_profile}${info && info.name ? " " + info.name : ""}` +
+    (tm.progress != null ? ` · ${Math.round(tm.progress)} %` : "");
+  const notes = [];
+  if (tm.held) notes.push("held – times are paused, the end moves out until released");
+  if (tm.delayed) notes.push(`start delay ${fmtDur(tm.start_delay)} left`);
+  if (tm.hold_total > 0) notes.push(`held for ${fmtDur(tm.hold_total)} so far`);
+  if (tm.capped) notes.push("over 18 h: the controller's timers are capped, estimate is low");
+  $("p-note").textContent = notes.join(" · ");
+  $("p-bar").style.width = (tm.progress || 0) + "%";
+  $("p-el").textContent = fmtDur(tm.profile_elapsed);
+  $("p-rem").textContent = fmtDur(tm.profile_remaining);
+  $("p-eta").textContent = tm.held ? "paused" : "~ " + clock(tm.eta);
+  $("s-title").textContent = `Segment ${d.active_segment}${info && info.segments ? " of " + info.segments : ""} · ${d.segment_type_label}` +
+    (tm.segment_progress != null ? ` · ${Math.round(tm.segment_progress)} %` : "");
+  $("s-bar").style.width = (tm.segment_progress || 0) + "%";
+  $("s-el").textContent = fmtDur(tm.segment_elapsed);
+  $("s-rem").textContent = d.segment_type === 4 ? "waiting" : fmtDur(tm.segment_remaining);
+  $("s-eta").textContent = tm.held || d.segment_type === 4 ? "–" : "~ " + clock(tm.segment_eta);
 }
 
 // ---------------- current run ----------------

@@ -58,6 +58,18 @@ class _Base:
                     raise ControllerError(f"write verify failed at {reg.base}: wrote {raw}, read {back}")
         return reg.decode(raw)
 
+    def _read_block_raw(self, address, count):
+        """Several consecutive registers; the default reads them one by one."""
+        return [self._read_raw(address + i, False) for i in range(count)]
+
+    def read_profile_timing(self, status):
+        """Profile/segment elapsed and remaining, total hold time (s); start delay while delayed."""
+        with self.lock:
+            vals = self._read_block_raw(R.PROFILE_TIMING_START, len(R.PROFILE_TIMING))
+            out = dict(zip(R.PROFILE_TIMING, vals))
+            out["start_delay"] = self._read_raw(R.START_DELAY.address, False) if status == 3 else 0
+        return out
+
     def read_info(self):
         info = {}
         for name, reg in R.INFO_MAP.items():
@@ -77,6 +89,11 @@ class _Base:
                 if self._read_raw(addr, False):
                     bits |= 1 << (n - 1)
             data["alarm_bits"] = bits
+            if int(data.get("current_mode") or 0) == 4 and int(data.get("profile_status") or 0) in (1, 2, 3):
+                try:
+                    data["timing"] = self.read_profile_timing(int(data["profile_status"]))
+                except ControllerError:
+                    data["timing"] = None       # progress is a nice-to-have: never fail the poll for it
         return data
 
 
@@ -163,7 +180,20 @@ class ModbusController(_Base):
             except Exception as e:  # no answer / bad CRC from this oven: the port is fine
                 last = e
                 time.sleep(0.05 * (attempt + 1))
-        raise ControllerError(f"Modbus error (address {self.address}): {last}")
+        raise ControllerError(f"Modbus error (address {self.address}): {last}") from last
+
+    def _read_block_raw(self, address, count):
+        if not getattr(self, "_no_block", False):
+            try:
+                return self._retry(lambda: self.inst.read_registers(address, count))
+            except ControllerError as e:
+                import minimalmodbus
+                if not isinstance(e.__cause__, minimalmodbus.SlaveReportedException):
+                    raise                       # no answer: the oven is offline, not a block-read problem
+                # the controller refused a multi-register read here: read singly from now on
+                self._no_block = True
+                log.info("address %s: block read of %d at %d refused - reading registers singly", self.address, count, address)
+        return super()._read_block_raw(address, count)
 
     def _read_raw(self, address, signed):
         return self._retry(lambda: self.inst.read_register(address, 0, functioncode=3, signed=signed))
@@ -262,6 +292,14 @@ class SimulatedController(_Base):
         reg = R.READ_MAP[name]
         return reg.decode(self.regs.get(reg.address, 0))
 
+    def _timing(self, profile_elapsed, seg_elapsed, seg_remaining):
+        base = R.PROFILE_TIMING_START
+        vals = {"profile_elapsed": profile_elapsed, "segment_elapsed": seg_elapsed,
+                "segment_remaining": seg_remaining, "hold_total": getattr(self, "hold_s", 0.0)}
+        for i, name in enumerate(R.PROFILE_TIMING):
+            if name in vals:
+                self.regs[base + i] = min(65535, int(vals[name]))
+
     def _step(self):
         now = time.monotonic()
         dt, self.last = now - self.last, now
@@ -286,6 +324,7 @@ class SimulatedController(_Base):
             if st in (1, 2) and self.profile_t0 is not None:
                 if st == 2:
                     self.profile_t0 += dt          # held: profile time stands still, SP stays put
+                    self.hold_s += dt
                 t = now - self.profile_t0
                 stored = self.profile_mem.profiles.get(int(self._get("selected_profile") or 0))
                 if stored:                         # run the stored profile (time sped up by P3_SIM_SPEED)
@@ -295,6 +334,7 @@ class SimulatedController(_Base):
                     self._set("active_segment", r["segment"])
                     self._set("segment_type", r["type_code"])
                     self._set("profile_remaining", int(r["remaining"] / self.speed))
+                    self._timing(t, r["seg_elapsed"] / self.speed, r["seg_remaining"] / self.speed)
                     done = r["done"]
                 else:                              # demo profile: ramp to 150, then dwell (P3_SIM_SEGMENT_S each)
                     seg = self.segment_s
@@ -302,6 +342,7 @@ class SimulatedController(_Base):
                     self._set("active_segment", 1 if t < seg else 2)
                     self._set("segment_type", 1 if t < seg else 3)
                     self._set("profile_remaining", int(max(0, 2 * seg - t)))
+                    self._timing(t, t % seg if t < 2 * seg else seg, max(0, seg - t % seg) if t < 2 * seg else 0)
                     done = t >= 2 * seg
                 if st == 1 and done:
                     self._set("profile_status", 6)
@@ -337,6 +378,7 @@ class SimulatedController(_Base):
             st_reg = R.READ_MAP["profile_status"].address
             if value == 1:
                 self.regs[st_reg] = 1
+                self.hold_s = 0.0
                 self.profile_t0 = time.monotonic()
                 self.profile_start_sp = self.pv          # profiles start from the current PV
             elif value == 2:

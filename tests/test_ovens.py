@@ -220,3 +220,58 @@ def test_settings_save_ovens(client):
     assert c.put("/api/v1/settings/ovens", headers=H(), json=body).status_code in (401, 403)   # API keys may not
     r = c.post("/api/v1/settings/ovens/scan", headers=hdr, json={"from": 1, "to": 8})
     assert [f["address"] for f in r.get_json()["found"]] == [1, 2, 4]
+
+
+# ---------------------------------------------------------------- profile progress (3.1)
+def test_profile_progress_running_held_delayed():
+    from datetime import datetime, timezone
+    ts = datetime(2026, 12, 21, 14, 0, tzinfo=timezone.utc)
+    tm = {"profile_elapsed": 1800, "profile_remaining": 5400, "segment_elapsed": 600, "segment_remaining": 300,
+          "hold_total": 0, "start_delay": 0}
+    r = OV.profile_progress({"timing": tm, "profile_status": 1, "ts": ts})
+    assert r["progress"] == 25.0 and r["segment_progress"] == 66.7
+    assert r["eta"].isoformat() == "2026-12-21T15:30:00+00:00" and r["segment_eta"].isoformat() == "2026-12-21T14:05:00+00:00"
+    held = OV.profile_progress({"timing": tm, "profile_status": 2, "ts": ts})
+    assert held["held"] and held["eta"] is None
+    d = OV.profile_progress({"timing": dict(tm, start_delay=600), "profile_status": 3, "ts": ts})
+    assert d["eta"].isoformat() == "2026-12-21T15:40:00+00:00"
+    assert OV.profile_progress({"timing": None, "profile_status": 0, "ts": ts}) is None
+
+
+def test_simulator_reports_profile_timing():
+    from app import registers as R
+    ctl = SimulatedController(None, 1)
+    assert "timing" not in ctl.snapshot()                  # not in profile mode: nothing extra is read
+    ctl.write(R.MODE_SELECT, R.MODE_SELECT_VALUES["profile"])
+    ctl.write(R.READ_MAP["selected_profile"], 3)
+    ctl.write(R.PROFILE_CONTROL, R.PROFILE_COMMANDS["run"])
+    time.sleep(0.3)
+    tm = ctl.snapshot()["timing"]
+    assert set(R.PROFILE_TIMING) <= set(tm) and tm["profile_remaining"] > 0 and tm["segment_remaining"] > 0
+
+
+def test_block_read_falls_back_only_when_refused():
+    import minimalmodbus
+    from app.controller import ModbusController
+
+    class Inst:
+        def __init__(self, refuse):
+            self.refuse, self.calls = refuse, []
+
+        def read_registers(self, a, n):
+            self.calls.append(("block", a, n))
+            raise self.refuse
+
+        def read_register(self, a, *_, **__):
+            self.calls.append(("one", a))
+            return a - 8000
+
+    cfg = SimpleNamespace(MODBUS_ADDRESS=1, MODBUS_RETRIES=0)
+    ctl = ModbusController(cfg, 1, bus=SimpleNamespace(lock=threading.RLock(), port=SimpleNamespace(is_open=True)))
+    ctl.inst = Inst(minimalmodbus.IllegalRequestError("illegal address"))
+    assert ctl._read_block_raw(8235, 3) == [235, 236, 237] and ctl._no_block
+    ctl2 = ModbusController(cfg, 2, bus=SimpleNamespace(lock=threading.RLock(), port=SimpleNamespace(is_open=True)))
+    ctl2.inst = Inst(minimalmodbus.NoResponseError("no answer"))
+    with pytest.raises(ControllerError):
+        ctl2._read_block_raw(8235, 3)
+    assert not getattr(ctl2, "_no_block", False)          # an offline oven doesn't disable block reads

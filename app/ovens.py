@@ -122,6 +122,32 @@ def _is_active(s, cfg):
     return thr is not None and s.get("pv") is not None and s["pv"] > thr
 
 
+def profile_progress(s):
+    """Add percentages and estimated end times to the controller's own profile timing (seconds).
+    Running: ends at now + remaining. Delayed: after the start delay. Held: no end time (the clock is stopped)."""
+    from datetime import timedelta
+    tm = s.get("timing")
+    if not tm:
+        return None
+    tm = dict(tm)
+    status = int(s.get("profile_status") or 0)
+    ts = s["ts"]
+    pe, pr = tm.get("profile_elapsed") or 0, tm.get("profile_remaining") or 0
+    se, sr = tm.get("segment_elapsed") or 0, tm.get("segment_remaining") or 0
+    tm["progress"] = round(100.0 * pe / (pe + pr), 1) if pe + pr > 0 else None
+    tm["segment_progress"] = round(100.0 * se / (se + sr), 1) if se + sr > 0 else None
+    tm["eta"] = tm["segment_eta"] = None
+    if status == 1:
+        tm["eta"] = ts + timedelta(seconds=pr)
+        tm["segment_eta"] = ts + timedelta(seconds=sr)
+    elif status == 3:
+        tm["eta"] = ts + timedelta(seconds=(tm.get("start_delay") or 0) + pr)
+    tm["held"] = status == 2
+    tm["delayed"] = status == 3
+    tm["capped"] = max(pe, pr) >= 65535          # 16-bit seconds: profiles over ~18 h saturate
+    return tm
+
+
 class Oven:
     """Everything belonging to one oven. Also looks like the old single-oven `svc` to the
     profile service (controller / db / cfg / poller.latest)."""
@@ -199,6 +225,7 @@ class Oven:
         s["sensor_break"] = bool(s.get("sensor_break"))
         s["state"] = state
         s["oven_id"] = self.id
+        s["timing"] = profile_progress(s)
         try:
             for action, detail, severity in self.detector.check(s):
                 self._event("controller", action, detail, ok=severity == "info", severity=severity)

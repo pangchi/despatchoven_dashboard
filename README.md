@@ -16,7 +16,7 @@ Protocol 3 (addr 3) ─┘
 ## Features
 
 - **Several ovens on one bus** (typically 2–4, up to 16): an overview of every oven, a full dashboard per oven, and an oven selector on Profiles, Runs and Events. See [Several ovens](#several-ovens-on-one-rs-485-bus).
-- Live dashboard: PV, setpoint, high-limit PV, output power, mode/timer/profile status, alarms, relays, trend chart (30 min – 7 days). No CDN – works on an offline LAN.
+- Live dashboard: PV, setpoint, high-limit PV, output power, mode/timer/profile status, **profile and segment progress with estimated finish time**, alarms, relays, trend chart (30 min – 7 days). No CDN – works on an offline LAN.
 - Control: mode select, setpoint, manual start/stop, timer start/stop, profile run/hold/release/next/abort, manual relays 1-4, optional high-limit value.
 - **Adaptive logging**: every `LOG_INTERVAL_ACTIVE` s (default 5) while a process runs, every `LOG_INTERVAL_IDLE` s (default 60) when idle, plus an immediate row on any state change (mode, run status, segment, relays, alarms, high-limit trip, sensor break).
 - **Disk auto-purge**: when the filesystem passes `PURGE_THRESHOLD_PCT` (80 %), the oldest days are dropped until usage is at `PURGE_TARGET_PCT` (75 %). Optional `RETENTION_DAYS`.
@@ -349,6 +349,24 @@ The page:
 - **Phone:** each event becomes a stacked card.
 
 Events are stored in the `events` table and purged together with telemetry when the disk fills. The upgrade from v1.4 adds `category` and `severity` columns and fills them in for existing events.
+
+## Profile progress and estimated finish
+
+While a profile is running, held or delayed, the dashboard's Run card shows two progress bars:
+
+| Bar | Shows |
+|---|---|
+| **Profile** #n name · % | Elapsed, remaining, and the estimated finish time (clock time; "tomorrow" or the date if not today) |
+| **Segment** n of N · type · % | Elapsed and remaining in the current segment, and when it should end |
+
+The times come from the controller itself (E-106 2.8.4: profile time running 8235, profile time remaining 8236, segment time running 8237, segment time remaining 8238, total hold time 8239, start delay 8233). They are read in one block only while a profile is active, so other modes cost no extra bus time; if a controller refuses the block read the app reads them one by one instead. The estimate is *now + remaining*:
+
+- **Held**: the controller's clocks stop, so the finish shows "paused" and moves out until the profile is released. Total time held is shown.
+- **Start delay**: the finish includes the delay still to run.
+- **Hold segments** waiting for the oven or an operator, and ramps with holdback, can make the real run longer than the estimate.
+- The registers are 16-bit seconds, so a profile longer than about 18 h saturates and the dashboard says so.
+
+The ovens overview shows the same % and "ends ~hh:mm" on each card. In the API, `GET /status` (and `/ovens`) include `data.timing` with the raw seconds plus `progress`, `segment_progress`, `eta`, `segment_eta`, `held`, `delayed` and `capped`.
 
 ## Runs (per-run logging)
 
