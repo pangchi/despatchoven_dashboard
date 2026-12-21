@@ -129,7 +129,7 @@ Do this once, with the oven empty and cold, before relying on the app:
 **Writing is protected:**
 - **Off by default:** turn on **Settings → Control & safety → Profile writing** (`PROFILE_WRITE_ENABLED`). Until then, Profiles is view-and-back-up only.
 - **Password only:** writes need a password sign-in. API keys and passwordless local users can only read.
-- **Never while running:** writes are refused while a profile is running, held or delayed.
+- **Never while running:** writes are refused while a profile is running, held or delayed. Reading still works; only the segment-memory bar is unavailable then, because the controller refuses the "segments remaining" request with error code 0x15 (undocumented in E-106) while a profile runs.
 - **Backed up first:** every change is saved in the database (`profile_backups`, newest 500 kept).
 - **How a save works:** the profile is deleted and rewritten (a rewrite on the controller would otherwise keep the old segments), then **read back and compared**. If writing fails part-way, the previous version is written back automatically.
 - **Audit:** every save, delete, backup and restore is in the Event log (*Control*).

@@ -185,7 +185,7 @@ def _refusal(data, prefix=""):
     """Replies to RP/RS/PN never start with 0xF0 (a name character or a profile number does),
     so a leading 0xF0 (or 0xFFFF) is an error response instead of data."""
     if len(data) >= 2 and data[0] == 0xF0:
-        raise P.ProfileError(f"{prefix}controller refused: {P.ERRORS.get(data[1], f'error 0x{data[1]:02X}')}", data[1])
+        raise P.ProfileError(f"{prefix}controller refused: {P.error_text(data[1])}", data[1])
     if data[:2] == b"\xFF\xFF":
         raise P.ProfileError(f"{prefix}command not recognised by the controller", 0xFF)
 
@@ -252,7 +252,15 @@ class ProfileService:
             except Exception as e:
                 name = f"? ({e})"
             out.append({"number": n, "name": name})
-        return {"profiles": out, "free_segments": self.free_segments(), "max_segments": P.MAX_SEGMENTS}
+        free, note = None, None
+        try:
+            free = self.free_segments()
+        except P.ProfileError as e:
+            # A Protocol 3 refuses "segments remaining" while a profile runs (0xF015); the list is still valid.
+            note = ("segment memory can't be read while a profile is running" if self.running()
+                    else f"segment memory unavailable: {e}")
+            log.info("free segments: %s", e)
+        return {"profiles": out, "free_segments": free, "free_note": note, "max_segments": P.MAX_SEGMENTS}
 
     def read(self, number):
         data = self._read(P.msg_read_header(number))
@@ -326,7 +334,8 @@ class ProfileService:
             if old is not None and not old.get("events_known", True):
                 raise ProfileBusy("this controller does not report segment events, so an existing profile can't be "
                               "rewritten without losing them - edit it on the keypad, or save under a free number")
-            free = d["free_segments"] + (len(old["segments"]) if old else 0)
+            free = (d["free_segments"] + (len(old["segments"]) if old else 0)
+                    if d["free_segments"] is not None else None)
             lo, hi = self.limits()
             problems = validate(p, number, lo, hi, used | {number}, free)
             if problems:

@@ -83,10 +83,15 @@ function readStatus(text) { $("readstatus").textContent = text; }
 async function loadDir() {
   try { dir = await call("/api/v1/profiles"); }
   catch (e) { $("dir").replaceChildren(el("li", { className: "err", textContent: e.message })); applyPermissions(); return false; }
-  const used = dir.max_segments - dir.free_segments;
-  $("memory").replaceChildren(
-    el("div", { className: "bar" }, el("i", { style: `width:${Math.round(used / dir.max_segments * 100)}%` })),
-    el("span", { className: "muted small", textContent: `${used} of ${dir.max_segments} segments used · ${dir.profiles.length} of 64 profiles` }));
+  if (dir.free_segments == null) {          // e.g. refused while a profile runs
+    $("memory").replaceChildren(el("span", { className: "muted small",
+      textContent: `${dir.profiles.length} of 64 profiles · ${dir.free_note || "segment memory unavailable"}` }));
+  } else {
+    const used = dir.max_segments - dir.free_segments;
+    $("memory").replaceChildren(
+      el("div", { className: "bar" }, el("i", { style: `width:${Math.round(used / dir.max_segments * 100)}%` })),
+      el("span", { className: "muted small", textContent: `${used} of ${dir.max_segments} segments used · ${dir.profiles.length} of 64 profiles` }));
+  }
   const inDir = new Set(dir.profiles.map((p) => p.number));
   Object.keys(cache).forEach((n) => { if (!inDir.has(+n)) delete cache[n]; });     // deleted elsewhere
   $("dir").replaceChildren(...(dir.profiles.length ? dir.profiles.map((p) => {
@@ -332,7 +337,7 @@ async function validateNow() {
   const ownSegs = isNew ? 0 : (JSON.parse(orig || "{}").segments || []).length;
   try {
     const r = await call("/api/v1/profiles/validate", "POST", { number: cur.number, profile: strip(cur),
-      existing: dir.profiles.map((p) => p.number).concat([cur.number]), free_segments: dir.free_segments + ownSegs });
+      existing: dir.profiles.map((p) => p.number).concat([cur.number]), free_segments: dir.free_segments == null ? null : dir.free_segments + ownSegs });
     showProblems(r.problems);
   } catch (e) { showProblems([e.message]); }
 }

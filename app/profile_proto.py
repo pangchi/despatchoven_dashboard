@@ -49,6 +49,16 @@ ERRORS = {
     0x13: "segment setpoint clamped to the setpoint limits",
 }
 CLAMPED = 0x13
+# Codes the controller sends that E-106 does not list. 0x15 has been seen on a real Protocol 3 in reply to
+# "segments remaining" (SR) while a profile was running.
+UNDOCUMENTED = {
+    0x14: "error 0x14 (not listed in E-106 - possibly 'profile running')",
+    0x15: "error 0x15 (not listed in E-106 - the controller sends it while a profile is running)",
+}
+
+
+def error_text(code):
+    return ERRORS.get(code) or UNDOCUMENTED.get(code) or f"error 0x{code:02X} (not listed in E-106)"
 
 
 class ProfileError(Exception):
@@ -163,7 +173,7 @@ def parse_edit_response(data, expect="ok"):
     if (b0, b1) == (0xFF, 0xFF):
         raise ProfileError("command not recognised by the controller (check firmware / Modbus profile support)", 0xFF)
     code = None
-    if b0 == 0xF0 and b1 in ERRORS:
+    if b0 == 0xF0:                      # 0xF0 + code: a refusal, whether or not E-106 lists the code
         code = b1
     else:
         value = (b0 << 8) | b1
@@ -176,7 +186,7 @@ def parse_edit_response(data, expect="ok"):
             raise ProfileError(f"unexpected response 0x{b0:02X}{b1:02X}")
     if code == CLAMPED:
         return {"ok": True, "value": None, "clamped": True}
-    raise ProfileError(f"controller refused: {ERRORS[code]}", code)
+    raise ProfileError(f"controller refused: {error_text(code)}", code)
 
 
 def parse_header(data):

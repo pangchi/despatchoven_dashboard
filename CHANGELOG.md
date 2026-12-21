@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.0.1] - 2026-12-21
+
+### Fixed
+- **Profiles page failed while a profile was running** with "controller: unexpected response 0xF015". A real
+  Protocol 3 refuses the "segments remaining" request (SR) with error code 0x15 while a profile runs; that code is not
+  listed in E-106, so it was not recognised. The profile list and the profiles now load as normal; the
+  segment-memory bar reads "segment memory can't be read while a profile is running" instead.
+- Any 0xF0 + code reply is now reported as a controller refusal with its code (e.g. "error 0x15 (not listed in
+  E-106 …)") rather than "unexpected response".
+- The simulator refuses SR the same way while a profile runs, so this is covered by tests.
+
 ## [3.0.0] - 2026-11-27
 
 ### Added

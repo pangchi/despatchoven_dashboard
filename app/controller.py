@@ -242,6 +242,8 @@ class SimulatedController(_Base):
         self.profile_start_sp = 25.0
         from .profile_sim import SimProfileMemory
         self.profile_mem = SimProfileMemory()
+        self.profile_mem.busy = lambda: (int(self._get("current_mode") or 0) == 4
+                                         and self._get("profile_status") in (1, 2, 3))
         if os.getenv("P3_SIM_DEMO_PROFILES", "1") == "1":
             self.profile_mem.seed_demo()
         self.alarm1_above = float(os.getenv("P3_SIM_ALARM1", "1e9"))   # demo: alarm 1 = PV above this

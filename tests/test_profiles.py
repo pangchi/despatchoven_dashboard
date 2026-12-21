@@ -184,3 +184,21 @@ def test_backup_document_roundtrip():
     assert [p["number"] for p in back] == [0, 3] and back[1]["segments"][0]["type"] == "ramp_rate"
     with pytest.raises(ValueError):
         parse_document({"hello": 1})
+
+
+def test_undocumented_refusal_code():
+    with pytest.raises(P.ProfileError) as e:
+        P.parse_edit_response(b"\xF0\x15", expect="count")
+    assert e.value.code == 0x15 and "0x15" in str(e.value) and "unexpected" not in str(e.value)
+    with pytest.raises(P.ProfileError, match="0x3C"):
+        P.parse_edit_response(b"\xF0\x3C")
+
+
+def test_directory_while_running_when_sr_is_refused():
+    """Real Protocol 3 answers SR with 0xF015 while a profile runs: the list must still load."""
+    s, ctl = make(running=True)
+    ctl.profile_mem.busy = lambda: True
+    d = s.directory()
+    assert [p["number"] for p in d["profiles"]] == [0, 3]
+    assert d["free_segments"] is None and "running" in d["free_note"]
+    assert s.read(3)["name"] == "CURE150"          # reading a profile still works

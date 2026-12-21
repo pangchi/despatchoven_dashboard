@@ -101,6 +101,8 @@ class SimProfileMemory:
         return idx
 
     # ---------- entry point ----------
+    busy = staticmethod(lambda: False)      # set by the simulated controller: is a profile running?
+
     def handle(self, read_qty, data):
         """Process one function-23 write; return the read data (read_qty registers)."""
         if len(data) < 2:
@@ -120,6 +122,8 @@ class SimProfileMemory:
         if cmd is None:
             return b"\xFF\xFF"
         if cmd == "SR":
+            if self.busy():                  # real Protocol 3: refuses SR while a profile runs
+                raise _Refuse(0x15)
             return _num(self.remaining())
         if cmd == "PS":
             return bytes(1 if n in self.profiles else 0 for n in range(MAX_PROFILES))
