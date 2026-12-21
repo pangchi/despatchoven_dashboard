@@ -23,6 +23,7 @@ Protocol 3 (addr 3) ─┘
 - **Event log** page: alarms, high-limit trips, sensor breaks and front-panel changes detected from the controller, plus every remote command, run, settings change, sign-in and system event. Each has a category and severity, and the page has filters, search, live updates and CSV export.
 - **Profile editor**: read, create, edit, copy, delete, back up and restore the controller's ramp/soak profiles, with a setpoint preview. Writing is off until you switch it on, every change is backed up first and read back to verify, and nothing can be written while a profile runs.
 - **Run log**: every profile, manual and timer run is recorded with its start, end, result (completed / aborted / stopped …), profile number, lot label, notes and summary stats. It has its own chart, with profile segments and holds marked, plus a CSV export.
+- **Controller parameter backup** (Parameters tab): save the Protocol 3's whole configuration (input, PID, alarms, high limit, outputs…), compare with the oven or a file, restore selected values or copy them to another oven. Plus a download/upload of the dashboard's own settings.
 - **Software update from the UI** (Settings › Software update): check GitHub, see what's new, update and roll back with one click, or install automatically at night when no run is going.
 - **Settings page** in the dashboard: serial/Modbus connection with *Test connection* and *Auto-detect baud / parity*, database with *Test database*, sampling, purge and control limits. Saved to `.env` and applied live, with no restart.
 - Starts even when the database is unreachable, so you can fix it from Settings; it reconnects every 30 s on its own.
@@ -30,7 +31,7 @@ Protocol 3 (addr 3) ─┘
 
 ## Navigation
 
-Every page shares one header with tabs: **Dashboard · Profiles · Runs · Events · Settings**. With several ovens, *Dashboard* opens the ovens overview; each oven's own dashboard is at `/oven/<id>`. The current section is underlined, and a run's detail page counts as *Runs* (with a "← All runs" link). The controller and database status, version, user and Sign out sit on the right. For passwordless local users, the Settings tab shows 🔒 because it needs the password.
+Every page shares one header with tabs: **Dashboard · Profiles · Parameters · Runs · Events · Settings**. With several ovens, *Dashboard* opens the ovens overview; each oven's own dashboard is at `/oven/<id>`. The current section is underlined, and a run's detail page counts as *Runs* (with a "← All runs" link). The controller and database status, version, user and Sign out sit on the right. For passwordless local users, the Settings tab shows 🔒 because it needs the password.
 
 On phones the tabs move to their own row, which scrolls sideways if needed, and the controller status shrinks to a coloured dot (green online, red offline).
 
@@ -351,6 +352,37 @@ The page:
 
 Events are stored in the `events` table and purged together with telemetry when the disk fills. The upgrade from v1.4 adds `category` and `severity` columns and fills them in for existing events.
 
+## Controller parameters (back up, compare, restore)
+
+The **Parameters** tab backs up each Protocol 3's configuration – everything you would otherwise note down from the Setup and Configuration menus – so a replaced controller, a lost tune or an accidental keypad change can be put back, and a good oven's settings can be copied to another.
+
+**What is saved** (112 values, E-106 chapter 2): process input (type, units, decimals, range, offset, filter, CJC, user calibration), high-limit input, setpoint min/max, control (cycle time, PID, bias, power limits, pre-tune/self-tune, loop alarm, preset power), alarms 1–5 (type, value, hysteresis, inhibit, rate time), high-limit alarm value/hysteresis, relays 1–5 usage, linear output and retransmit, power-fail recovery for manual and timer mode, timer time, data-recorder interval/mode, display (LED labels, backlight, language, contrast). Values the controller doesn't have (e.g. cool settings on a heat-only unit) are listed as "not available". Not included: the clock, contact text, lock codes; profiles have their own backup on the Profiles page.
+
+| Button | Does |
+|---|---|
+| **Back up now** (+ label) | Reads every value (a few seconds on the bus – live polling continues) and stores it in the database. The last 100 per oven are kept |
+| **Show current values** | Reads and lists everything, grouped |
+| **Compare** (on a backup) / **Compare with a file…** | Reads the controller and shows saved vs now, differences highlighted |
+| **Restore selected** | Writes the ticked differences back and reads each one back to verify |
+| **Download** | The backup as a JSON file (`protocol3-parameters_<oven>_<date>.json`) – keep a copy off the Pi |
+
+**Restore rules**
+- Needs a password sign-in and **Settings › Control & safety › Parameter restore** turned on (off by default; `PARAM_WRITE_ENABLED`).
+- Only while the oven is idle (no manual, timer or profile running).
+- A backup of the current values ("before restore") is taken first, so every restore can be undone – the result offers *Compare with the undo backup*.
+- Written in a safe order: input configuration first (changing the input type can reset dependent values on the controller), then limits, PID, alarms, outputs.
+- High-limit settings are only restored with `ALLOW_HIGH_LIMIT_WRITE=true` in `.env`. Communication settings (address, baud, parity) are saved for reference but **never** restored – that would cut the controller off the bus.
+- To **copy settings to another oven**, download a backup from one oven, switch the oven selector, and *Compare with a file…*.
+
+Events: `params_backup`, `params_restored` (with the undo backup number), `params_backup_deleted`.
+
+## Backing up the dashboard's own settings
+
+Settings › **Back up & restore these settings**:
+- **Download settings** – every value on the Settings page plus the oven list as JSON. Tick *include passwords & API keys* for a complete copy (DB password, sign-in user and password hash, API keys) – keep that file safe.
+- **Load settings file…** – fills the form with the file's values and highlights what differs; nothing changes until you click **Save & apply** (and **Save ovens** for the oven list). A file with passwords also offers *Restore sign-in & API keys* (this browser stays signed in).
+- Useful for setting up a second Pi: install, then load the file.
+
 ## Software update (Settings › Software update)
 
 The app can update itself from GitHub (`pangchi/despatchoven_dashboard`, branch `main`).
@@ -484,6 +516,7 @@ All credentials live in `.env` (`chmod 600`, excluded by `.gitignore`); `.env.ex
 | `PURGE_CHECK_INTERVAL` | 600 | Seconds between purge checks |
 | `RETENTION_DAYS` | 0 | Also drop days older than this (0 = off) |
 | `CONTROL_ENABLED` | true | `false` = monitor-only, all control endpoints return 403 |
+| `PARAM_WRITE_ENABLED` | false | Lets the Parameters page restore configuration to a controller |
 | `ALLOW_HIGH_LIMIT_WRITE` | false | Enables `POST /control/high-limit` |
 | `SETPOINT_MIN` / `SETPOINT_MAX` | blank | Extra clamp on top of the controller's own SP limits |
 | `UPDATE_CHECK` | true | Look for a new version on GitHub every 6 h |
@@ -537,6 +570,18 @@ Profile endpoints (reading: API key or dashboard; writing: dashboard **password*
 | `GET /profiles/backups`, `/profiles/backups/<id>` | – | List / download stored backups |
 | `POST /profiles/restore` | `{"document":{…},"numbers":[…]}` | Write profiles from a backup file |
 
+Parameter endpoints (`?oven=<id>`; reading and backing up: API key or dashboard; restore and delete: password session):
+
+| Method & path | Body | Notes |
+|---|---|---|
+| `GET /params/catalog` | – | Every parameter: key, group, label, register, kind, options, restorable |
+| `GET /params` | – | Read all values now: `{values, errors, text}` |
+| `POST /params/backup` | `{"label":"…"}` | Read and store a backup |
+| `GET /params/backups`, `/params/backups/<id>` | – | List / download (JSON file) |
+| `DELETE /params/backups/<id>` | – | Delete a backup |
+| `POST /params/compare` | `{"backup_id":n}` or `{"document":{…}}` | Saved vs live, per parameter |
+| `POST /params/restore` | same + `"keys":[…]` | Write the listed parameters (idle oven, `PARAM_WRITE_ENABLED`) |
+
 Runs endpoints (API key or dashboard login):
 
 | Method & path | Body | Notes |
@@ -567,6 +612,8 @@ Settings endpoints (**dashboard login only**, API keys get `401`; writes need `X
 | `PUT /settings/ovens` | `{"ovens":[{"id":1,"name":"…","address":1,"enabled":true},{"name":"New","address":4}]}` | Replace the list (display order). No `id` = new oven; left out = removed. Applied live |
 | `POST /settings/ovens/test` | `{"address":2}` | Read one address on the bus |
 | `POST /settings/ovens/scan` | `{"from":1,"to":16}` | Find controllers (≤ 64 addresses per scan) |
+| `GET /settings/export?secrets=1` | – | Settings + oven list as a JSON file (with `secrets=1`: also DB password, sign-in, API keys) |
+| `POST /settings/import-secrets` | `{"WEB_USERNAME","WEB_PASSWORD_HASH","API_KEYS"}` | Restore sign-in and API keys from such a file |
 | `GET /settings/update` | – | Installed version/commit, available update with changelog, last result |
 | `POST /settings/update/check` | – | Look on GitHub now |
 | `POST /settings/update/install` | `{"confirm_runs":true}` if a run is in progress (else `409`) | Update and restart |
@@ -615,6 +662,7 @@ app/
   profile_proto.py  E-106 2.9 profile messages, function-23 framing
   profile_sim.py    simulated profile memory (simulator + tests)
   profiles.py       profile read/validate/write/backup service
+  params.py         controller parameter catalog (E-106), backup / compare / restore; params_api.py
   profiles_api.py   profile endpoints
   runs.py         run tracking (start/end detection, stats, queries)
   runs_api.py     runs endpoints, CSV export

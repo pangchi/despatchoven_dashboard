@@ -4,6 +4,7 @@
   <div class="brand">Protocol 3 Monitor{% if simulator %} <span class="tag warn">SIMULATOR</span>{% endif %}</div>
   <nav class="tabs" aria-label="Sections">
     {% set tabs = [('dashboard', 'web.index', 'Dashboard'), ('profiles', 'web.profiles_page', 'Profiles'),
+                   ('params', 'web.params_page', 'Parameters'),
                    ('runs', 'web.runs_page', 'Runs'), ('events', 'web.events_page', 'Events'),
                    ('settings', 'web.settings_page', 'Settings')] %}
     {% for key, endpoint, label in tabs %}

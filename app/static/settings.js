@@ -547,3 +547,62 @@ async function waitForRestart(version) {
   }
   drawUpdate("✗ The app has not come back after 2 minutes. Check on the Pi: journalctl -u oven-dashboard -n 50");
 }
+
+
+// ---------------------------------------------------------------- settings file: download / load
+$("exportsecrets").onchange = (e) => {
+  $("exportbtn").href = "/api/v1/settings/export" + (e.target.checked ? "?secrets=1" : "");
+  if (e.target.checked) toast("The file will contain the sign-in password hash, DB password and API keys – keep it safe", "warn");
+};
+
+function setField(key, value) {
+  const i = inputs[key];
+  if (!i || value === undefined) return false;
+  if (i.type === "checkbox") i.checked = value === true || value === "true";
+  else i.value = value === null ? "" : String(value);
+  if (key === "SERIAL_PORT") i.dispatchEvent(new Event("input"));
+  return true;
+}
+
+$("importfile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const box = $("importres");
+  box.hidden = false;
+  let doc;
+  try { doc = JSON.parse(await f.text()); } catch (err) { result(box, "err", `✗ ${f.name} is not a JSON file`); return; }
+  if (doc.format !== "protocol3-monitor-settings" || typeof doc.settings !== "object") {
+    result(box, "err", `✗ ${f.name} is not an oven-dashboard settings file`); return;
+  }
+  const filled = [], skipped = [];
+  for (const [k, v] of Object.entries(doc.settings)) (setField(k, v) ? filled : skipped).push(k);
+  updateDirty();
+  const changedNow = changed();
+  const lines = [el("div", {}, `Loaded ${f.name} (from ${doc.host || "?"}, v${doc.app_version || "?"}, ${doc.created ? new Date(doc.created).toLocaleString() : "?"}).`),
+    el("div", {}, changedNow.length ? `${changedNow.length} setting${changedNow.length > 1 ? "s" : ""} differ – highlighted below; review them, then Save & apply.` : "All settings already match.")];
+  if (Array.isArray(doc.ovens) && doc.ovens.length && ovenState.saved) {
+    const norm = (l) => JSON.stringify(l.map((o) => [o.id, o.name, +o.address, !!o.enabled]));
+    if (norm(doc.ovens) !== norm(ovenState.saved)) {
+      const known = new Set(ovenState.saved.map((o) => o.id));
+      ovenState.rows = doc.ovens.map((o) => ({ id: known.has(o.id) ? o.id : null, name: o.name, address: o.address, enabled: o.enabled !== false }));
+      drawOvens();
+      lines.push(el("div", {}, `Oven list differs (${doc.ovens.map((o) => o.name).join(", ")}) – filled into “Ovens on the bus”; click Save ovens to apply.`));
+    }
+  }
+  if (doc.secrets) {
+    const b = el("button", { type: "button", className: "btn tiny", textContent: "Restore sign-in & API keys from the file" });
+    b.onclick = async () => {
+      if (!confirm("Replace the sign-in user/password and API keys with the ones in the file? Other browsers using the old password are signed out; this one stays signed in.")) return;
+      try {
+        const r = await api("/api/v1/settings/import-secrets", doc.secrets);
+        toast(r.changed.length ? "Restored: " + r.changed.join(", ") : "Sign-in and API keys already match", "ok");
+        b.disabled = true;
+      } catch (err) { toast("✗ " + err.message, "err"); }
+    };
+    lines.push(el("div", {}, "The file has passwords & API keys. ", b));
+  }
+  if (skipped.length) lines.push(el("div", { className: "muted" }, "Not used here: " + skipped.join(", ")));
+  box.className = "result ok";
+  box.replaceChildren(...lines);
+  document.querySelector("#sections .changed")?.scrollIntoView({ behavior: "smooth", block: "center" });
+};

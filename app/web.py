@@ -42,6 +42,18 @@ def run_page(run_id):
     return render_template("run.html", run_id=run_id)
 
 
+@bp.get("/params")
+@login_required
+def params_page():
+    svc = current_app.extensions["p3"]
+    try:
+        oven = svc.ovens.get(int(request.args.get("oven"))) or svc.ovens.default()
+    except (TypeError, ValueError):
+        oven = svc.ovens.get(1) or svc.ovens.default()
+    from .params import CATALOG
+    return render_template("params.html", cfg=svc.cfg, oven=oven, n_params=len(CATALOG))
+
+
 @bp.get("/profiles")
 @login_required
 def profiles_page():

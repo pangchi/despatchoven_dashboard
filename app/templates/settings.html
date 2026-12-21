@@ -27,6 +27,19 @@
     <div class="row-end"><label class="check small"><input type="checkbox" id="pw_show"> Show</label>
       <button class="btn primary" type="submit" id="pw_btn">Change password</button></div>
   </form>
+  <section class="card" id="sec_backup">
+    <h2>Back up &amp; restore these settings</h2>
+    <p class="muted small">Download every setting on this page and the oven list as a file, e.g. before changing things or to set up a second Pi.
+      Loading a file fills in the form below – nothing changes until you click <b>Save &amp; apply</b> (and <b>Save ovens</b>).
+      Controller parameters (PID, alarms…) are backed up on the <a href="{{ url_for('web.params_page') }}">Parameters</a> page.</p>
+    <div class="btns">
+      <a class="btn" id="exportbtn" href="/api/v1/settings/export">Download settings</a>
+      <label class="check small"><input type="checkbox" id="exportsecrets"> include passwords &amp; API keys</label>
+      <span class="grow"></span>
+      <label class="btn">Load settings file…<input type="file" id="importfile" accept=".json,application/json" hidden></label>
+    </div>
+    <div class="result" id="importres" hidden></div>
+  </section>
   <div id="sections"><p class="muted">Loading…</p></div>
   <section class="card">
     <h2>Set in .env only</h2>

@@ -81,9 +81,10 @@ def create_app(cfg=None):
     if db_error:
         poller.set_db(False, db_error)
 
-    from . import api, profiles_api, runs_api, settings_api, web
+    from . import api, params_api, profiles_api, runs_api, settings_api, web
     app.register_blueprint(api.bp)
     app.register_blueprint(profiles_api.bp)
+    app.register_blueprint(params_api.bp)
     app.register_blueprint(runs_api.bp)
     app.register_blueprint(settings_api.bp)
     app.register_blueprint(web.bp)

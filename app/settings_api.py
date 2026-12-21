@@ -1,5 +1,6 @@
 """Settings endpoints (dashboard login only) and live apply."""
 import logging
+import re
 import os
 import threading
 from types import SimpleNamespace
@@ -455,3 +456,87 @@ def update_rollback():
     except UpdateError as e:
         return jsonify(error=str(e)), 400
     return jsonify(res)
+
+
+# ---------------------------------------------------------------- settings backup / restore
+SETTINGS_FORMAT = "protocol3-monitor-settings"
+SECRET_KEYS = ("WEB_USERNAME", "WEB_PASSWORD_HASH", "API_KEYS")
+
+
+@bp.get("/export")
+@session_api
+def export_settings():
+    """Every Settings-page value and the oven list as JSON. ?secrets=1 adds the DB password,
+    sign-in user/password hash and API keys (the file then works as a full restore - keep it safe)."""
+    from flask import Response
+    import json as _json_mod
+    import socket
+    from datetime import datetime
+    from . import __version__
+    svc = _svc()
+    cfg = svc.cfg
+    secrets = request.args.get("secrets") in ("1", "true", "yes")
+    settings = {}
+    for key, _sec, _label, typ, _o, _h in S.FIELDS:
+        if typ == "secret" and not secrets:
+            continue
+        settings[key] = getattr(cfg, key, None)
+    doc = {"format": SETTINGS_FORMAT, "version": 1, "app_version": __version__, "host": socket.gethostname(),
+           "created": datetime.now().astimezone().isoformat(), "settings": settings,
+           "ovens": [o.spec() for o in svc.ovens.all()]}
+    if secrets:
+        doc["secrets"] = {"WEB_USERNAME": cfg.WEB_USERNAME, "WEB_PASSWORD_HASH": cfg.WEB_PASSWORD_HASH,
+                          "API_KEYS": ",".join(f"{n}:{k}" for n, k in cfg.API_KEYS.items())}
+    svc.db.log_event(g.actor, "settings_exported", {"secrets": secrets})
+    name = f"oven-dashboard-settings_{socket.gethostname()}_{datetime.now():%Y%m%d-%H%M}{'_with-secrets' if secrets else ''}.json"
+    return Response(_json_mod.dumps(doc, indent=2, default=str), mimetype="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@bp.post("/import-secrets")
+@session_api
+def import_secrets():
+    """Restore sign-in user, password hash and API keys from a settings backup.
+    This browser stays signed in; others are signed out if the password changed."""
+    from flask import session
+    from .auth import pw_fingerprint
+    svc = _svc()
+    cfg = svc.cfg
+    data = _json()
+    changes = {}
+    user = data.get("WEB_USERNAME")
+    if user is not None:
+        if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", user):
+            raise S.SettingsError("user name: 1-64 letters, digits or _ . @ -")
+        changes["WEB_USERNAME"] = user
+    h = data.get("WEB_PASSWORD_HASH")
+    if h is not None:
+        if not isinstance(h, str) or not re.fullmatch(r"(scrypt|pbkdf2):[^\s'\"]{20,400}", h):
+            raise S.SettingsError("password hash is not a werkzeug hash")
+        changes["WEB_PASSWORD_HASH"] = h
+    keys = data.get("API_KEYS")
+    if keys is not None:
+        if not isinstance(keys, str) or len(keys) > 4000 or any(c in keys for c in "'\"\\\n "):
+            raise S.SettingsError("API keys: name:key,name:key")
+        for item in filter(None, keys.split(",")):
+            name, _, key = item.partition(":")
+            if not name or len(key) < 16:
+                raise S.SettingsError(f"API key {name or '?'}: needs name:key with a key of 16+ characters")
+        changes["API_KEYS"] = keys
+    changes = {k: v for k, v in changes.items() if (getattr(cfg, k) if k != "API_KEYS" else
+                                                     ",".join(f"{n}:{x}" for n, x in cfg.API_KEYS.items())) != v}
+    if not changes:
+        return jsonify(ok=True, changed=[])
+    with _apply_lock:
+        try:
+            S.write_env(cfg.ENV_FILE, changes)
+        except PermissionError as e:
+            return jsonify(error=f"{e} - fix ownership: sudo chown <service user> {cfg.ENV_FILE}"), 500
+        for k, v in changes.items():
+            os.environ[k] = v
+        cfg.__dict__.update(Config(cfg.ENV_FILE).__dict__)
+    session["user"] = cfg.WEB_USERNAME
+    session["pwv"] = pw_fingerprint(cfg)
+    svc.db.log_event(g.actor, "settings_secrets_restored", {"changed": sorted(changes)})
+    log.warning("%s restored %s from a settings backup", g.actor, ", ".join(sorted(changes)))
+    return jsonify(ok=True, changed=sorted(changes))

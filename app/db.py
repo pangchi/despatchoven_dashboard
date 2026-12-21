@@ -124,6 +124,8 @@ class Database:
             cur.execute(LOCKOUT_SCHEMA)
             cur.execute(PROFILES_SCHEMA)
             cur.execute(OVENS_SCHEMA)
+            from .params import SCHEMA as PARAMS_SCHEMA
+            cur.execute(PARAMS_SCHEMA)
         self.ensure_partitions()
 
     # ---------- partitions ----------

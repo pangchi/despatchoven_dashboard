@@ -380,3 +380,23 @@ header.topbar .tag { white-space: nowrap; }
 #sec_update .ok { color: var(--ok); } #sec_update .err { color: var(--bad); }
 .warntext { color: var(--warn); }
 .updtag { text-decoration: none; }
+
+/* ---------- 3.3: parameters ---------- */
+main.params { display: grid; gap: 14px; }
+.params .pbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.params .pbar input#bklabel { flex: 1 1 220px; min-width: 0; }
+.params label.btn { cursor: pointer; }
+table.ptable { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.ptable td, table.ptable th { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+table.ptable tr.grp th { padding-top: 14px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+table.ptable td.val { font-weight: 600; white-space: nowrap; }
+table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.params .restorebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.params .restorebar .grow { flex: 1; }
+.params .ok { color: var(--ok); } .params .err { color: var(--bad); }
+.params td.acts { white-space: nowrap; text-align: right; }
+.params .card-hdr { flex-wrap: wrap; gap: 8px; }
+#sec_backup .btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+#sec_backup .btns .grow { flex: 1; }
+#sec_backup label.btn { cursor: pointer; }
+#importres div + div { margin-top: 4px; }

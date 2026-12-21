@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.3.0] - 2026-12-21
+
+### Added
+- **Parameters tab – controller configuration backup.** Reads 112 configuration values per oven (process and
+  high-limit input, setpoint limits, PID and power limits, tuning, alarms 1-5, high-limit alarm, relay and linear
+  output usage, power-fail recovery, data recorder, display; communication settings for reference) from E-106.
+  - *Back up now* with a label; the last 100 backups per oven are kept; download as JSON.
+  - *Compare* a backup or an uploaded file with the controller: saved vs now, differences highlighted.
+  - *Restore selected* writes ticked values in a safe order (input configuration first) and verifies each one.
+    Needs a password sign-in, the new *Parameter restore* setting (`PARAM_WRITE_ENABLED`, off by default) and an
+    idle oven. A "before restore" backup is taken first so it can be undone. High-limit values also need
+    `ALLOW_HIGH_LIMIT_WRITE`; communication settings are never restored.
+  - Copy settings between ovens: download from one, *Compare with a file…* on another.
+  - API: `/api/v1/params` (catalog, read, backup, backups, compare, restore). Events `params_backup`,
+    `params_restored`, `params_backup_deleted`.
+  - The simulator has realistic parameter values and refuses the cool-only ones, like a heat-only controller.
+- **Dashboard settings backup** – Settings › *Back up & restore these settings*: download all settings and the oven
+  list (optionally with passwords and API keys); load a file to fill the form for review before *Save & apply*;
+  restore sign-in and API keys from a full file. API `GET /api/v1/settings/export`, `POST …/import-secrets`.
+
 ## [3.2.0] - 2026-12-21
 
 ### Added

@@ -275,3 +275,43 @@ def test_block_read_falls_back_only_when_refused():
     with pytest.raises(ControllerError):
         ctl2._read_block_raw(8235, 3)
     assert not getattr(ctl2, "_no_block", False)          # an offline oven doesn't disable block reads
+
+
+# ---------------------------------------------------------------- settings backup (3.3)
+def _signin(c, svc):
+    from app.auth import pw_fingerprint
+    with c.session_transaction() as s:
+        s["user"], s["pwv"] = "admin", pw_fingerprint(svc.cfg)
+
+
+def test_settings_export_and_secrets_import(client):
+    import json
+    from werkzeug.security import generate_password_hash
+    c, svc = client
+    _signin(c, svc)
+    hdr = {"X-Requested-With": "p3-dashboard"}
+    doc = json.loads(c.get("/api/v1/settings/export", headers=hdr).get_data())
+    assert doc["format"] == "protocol3-monitor-settings" and "DB_PASSWORD" not in doc["settings"]
+    assert doc["settings"]["SERIAL_PORT"] == "SIMULATOR" and [o["name"] for o in doc["ovens"]] == ["Reflow", "Cure", "Spare"]
+    assert "secrets" not in doc
+    full = json.loads(c.get("/api/v1/settings/export?secrets=1", headers=hdr).get_data())
+    assert full["secrets"]["API_KEYS"] == f"scada:{API_KEY}" and full["secrets"]["WEB_PASSWORD_HASH"].startswith(("scrypt:", "pbkdf2:"))
+    assert c.application.test_client().get("/api/v1/settings/export", headers=H()).status_code == 401  # API key: no
+    new = {"WEB_USERNAME": "oven", "WEB_PASSWORD_HASH": generate_password_hash("another pw 9"),
+           "API_KEYS": "mes:abcdefghijklmnop0123"}
+    r = c.post("/api/v1/settings/import-secrets", headers=hdr, json=new)
+    assert r.status_code == 200 and r.get_json()["changed"] == ["API_KEYS", "WEB_PASSWORD_HASH", "WEB_USERNAME"]
+    assert svc.cfg.WEB_USERNAME == "oven" and svc.cfg.API_KEYS == {"mes": "abcdefghijklmnop0123"}
+    assert c.get("/api/v1/settings/ovens", headers=hdr).status_code == 200                 # this browser still signed in
+    assert c.post("/api/v1/settings/import-secrets", headers=hdr, json={"WEB_PASSWORD_HASH": "plain"}).status_code == 400
+
+
+def test_params_api(client):
+    c, svc = client
+    d = c.get("/api/v1/params?oven=2", headers=H()).get_json()
+    assert d["oven"]["id"] == 2 and d["values"]["pb1"] == 10.0 and "pb2" in d["errors"]
+    assert len(c.get("/api/v1/params/catalog", headers=H()).get_json()["params"]) > 90
+    doc = {"format": "protocol3-parameters", "params": {"pb1": 22.0, "in_range": 10}}
+    cmp = c.post("/api/v1/params/compare?oven=2", headers=H(), json={"document": doc}).get_json()
+    assert cmp["differences"] == 1 and cmp["rows"][0]["key"] == "in_range"
+    assert c.post("/api/v1/params/restore?oven=2", headers=H(), json={"document": doc, "keys": ["pb1"]}).status_code in (401, 403)

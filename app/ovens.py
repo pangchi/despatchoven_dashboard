@@ -166,6 +166,8 @@ class Oven:
         self.detector = ProcessEventDetector()
         self.runs = RunTracker(self.db, svc.cfg, self.id)
         self.profiles = ProfileService(self)
+        from .params import ParamService
+        self.params = ParamService(self)
 
     # ---- the interface ProfileService expects ----
     @property

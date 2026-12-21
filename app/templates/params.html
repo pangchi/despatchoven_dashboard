@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if multi_oven %}{{ oven.name }} · {% endif %}Parameters · Protocol 3 Monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-oven="{{ oven.id }}" data-oven-name="{{ oven.name }}">
+{% with active='params', status='' %}{% include "_header.html" %}{% endwith %}
+<main class="params">
+  <section class="card">
+    <div class="card-hdr">
+      <h2>Controller parameters{% if multi_oven %} – {{ oven.name }}{% endif %}</h2>
+      {% if multi_oven %}
+      <label class="ovensel">Oven
+        <select id="ovensel">{% for o in ovens %}<option value="{{ o.id }}"{% if o.id == oven.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+      {% endif %}
+    </div>
+    <p class="muted small">Back up the controller's configuration – input, setpoint limits, PID, alarms, high limit,
+      outputs, recovery and display settings ({{ n_params }} values) – compare it later and restore it, or copy it to another oven.
+      Profiles are backed up on the Profiles page.</p>
+    <form class="pbar" id="bkform">
+      <input id="bklabel" maxlength="100" placeholder="label, e.g. after PID tune">
+      <button class="btn primary" type="submit" id="bkbtn">Back up now</button>
+      <button class="btn" type="button" id="readbtn">Show current values</button>
+      <label class="btn" id="uplabel">Compare with a file…<input type="file" id="upfile" accept=".json,application/json" hidden></label>
+    </form>
+    <div class="result" id="msg" hidden></div>
+  </section>
+
+  <section class="card" id="cmpcard" hidden>
+    <div class="card-hdr"><h2 id="cmptitle">Compare</h2>
+      <label class="check small"><input type="checkbox" id="onlydiff" checked> Only differences</label></div>
+    <p class="small" id="cmpsum"></p>
+    <div class="tablewrap"><table class="ptable" id="cmptable"></table></div>
+    <div class="restorebar" id="restorebar">
+      <button class="btn" type="button" id="selall">Select all differences</button>
+      <span class="grow"></span>
+      <span class="small muted" id="restorewhy"></span>
+      <button class="btn primary" type="button" id="restorebtn" disabled>Restore selected</button>
+    </div>
+    <div id="results"></div>
+  </section>
+
+  <section class="card" id="curcard" hidden>
+    <div class="card-hdr"><h2>Current values</h2><span class="muted small" id="curat"></span></div>
+    <div class="tablewrap"><table class="ptable" id="curtable"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-hdr"><h2>Backups</h2><span class="muted small">newest first · the last 100 per oven are kept</span></div>
+    <div class="tablewrap"><table class="runs" id="bktable">
+      <thead><tr><th>#</th><th>When</th><th>Label</th><th>By</th><th>Values</th><th></th></tr></thead>
+      <tbody id="bkrows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody></table></div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='params.js') }}"></script>
+</body>
+</html>

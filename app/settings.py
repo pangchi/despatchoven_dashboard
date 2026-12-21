@@ -54,6 +54,7 @@ FIELDS = [
     ("TRUST_PROXY", "security", "Behind a reverse proxy", "bool", {}, "Turn on ONLY if nginx/Caddy/etc. in front of this app sets X-Real-IP / X-Forwarded-For. Otherwise clients could fake their address to dodge the lock."),
     ("CONTROL_ENABLED", "control", "Remote control enabled", "bool", {}, "Off = monitor only; all control commands are refused."),
     ("PROFILE_WRITE_ENABLED", "control", "Profile writing", "bool", {}, "Let the Profiles editor create, change and delete profiles in the controller. Off = view and back up only. Writes need a password sign-in."),
+    ("PARAM_WRITE_ENABLED", "control", "Parameter restore", "bool", {}, "Let the Parameters page write saved configuration (PID, alarms, input, outputs…) back to a controller. Off = back up and compare only. Restores need a password sign-in and an idle oven; high-limit settings also need ALLOW_HIGH_LIMIT_WRITE in .env."),
     ("SETPOINT_MIN", "control", "Setpoint min", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Extra limit on top of the controller's own SP min. Blank = controller limit only."),
     ("SETPOINT_MAX", "control", "Setpoint max", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Blank = controller limit only."),
     ("LOG_LEVEL", "control", "App log level", "choice", {"options": ["DEBUG", "INFO", "WARNING", "ERROR"]}, ""),

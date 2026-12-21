@@ -283,6 +283,19 @@ class SimulatedController(_Base):
         b(R.INFO_MAP["sp_min"], 0.0)
         b(R.INFO_MAP["sp_max"], 260.0)
         self.regs[R.INFO_MAP["units"].address] = 1
+        # configuration parameters (Parameters page): plausible factory-ish values
+        from . import params as PM
+        demo = {"in_range": 10, "in_units": 1, "in_decimals": 1, "in_min": 0, "in_max": 400.0, "in_filter": 2.0,
+                "hl_range": 10, "hl_units": 1, "hl_max": 400.0, "sp_max": 260.0, "cycle_time": 2.0, "ctrl_action": 1,
+                "pb1": 10.0, "integral": 300.0, "derivative": 50.0, "onoff_diff": 0.5, "heat_hi": 100.0,
+                "cool_hi": 100.0, "loop_alarm_type": 2, "loop_alarm_time": 99, "a1_value": 270.0, "a1_hyst": 1.0,
+                "a2_type": 1, "a2_value": 20.0, "a2_hyst": 1.0, "hl_alarm": 250.0, "hl_hyst": 2.0, "r1_use": 13,
+                "r2_use": 12, "r3_use": 11, "log_interval": 6, "log_mode": 1, "contrast": 50, "language": 1,
+                "comm_address": address or 1, "comm_baud": 4, "tmr_time": 3600}
+        for k, v in demo.items():
+            reg = PM.reg_for(PM.BY_KEY[k])
+            self.regs[reg.address] = reg.encode(v) & 0xFFFF
+        self.unsupported = {PM.reg_for(PM.BY_KEY[k]).address for k in ("pb2", "overlap", "cool_hi", "cool_lo")}
 
     def _set(self, name, v):
         reg = R.READ_MAP[name]
@@ -365,6 +378,8 @@ class SimulatedController(_Base):
         self._set("relay_bits", sum(1 << (i - 1) for i, r in R.MANUAL_RELAYS.items() if self.regs.get(r.address)))
 
     def _read_raw(self, address, signed):
+        if address in getattr(self, "unsupported", ()):       # like a heat-only controller: exception 02
+            raise ControllerError(f"Modbus error (address {self.address}): Slave reported illegal data address")
         self._step()
         v = self.regs.get(address, 0)
         if not signed and v < 0:
