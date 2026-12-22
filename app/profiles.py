@@ -168,21 +168,57 @@ def validate(p, number, sp_min=None, sp_max=None, existing_numbers=(), free_segm
     return e
 
 
-def same_profile(a, b, tol=0.05, ignore_events=False):
-    """Compare two profiles after a write (floats are stored as IEEE single precision)."""
+# Which segment fields mean something (E-106 2.9.5: the others are "Null" and the controller may store
+# anything there - comparing them made a correct write look like a failed one).
+SEG_FIELDS = {"ramp_time": ("a", "b"), "ramp_rate": ("a", "b"), "step": ("b",), "dwell": ("a",),
+              "hold": ("a", "b"), "loop": ("a", "b"), "join": ("b",), "end": ("a",), "repeat_end": ("a", "b")}
+AUTO_HOLD_TYPES = {"ramp_time", "ramp_rate", "step", "dwell"}
+SEG_FIELD_NAME = {"a": "time/rate/count/action", "b": "target"}
+
+
+def profile_diff(a, b, tol=0.05, ignore_events=False):
+    """What differs between the profile written (a) and the one read back (b), as readable lines.
+    Only fields the controller uses are compared; floats are stored as IEEE single precision."""
     def close(x, y):
         return abs(float(x) - float(y)) <= tol + 1e-6 * abs(float(y))
-    if a["name"] != b["name"] or len(a["segments"]) != len(b["segments"]):
-        return False
-    for k in HEADER_KEYS[1:]:
+    out = []
+    if a["name"] != b["name"]:
+        out.append(f"name: wrote {a['name']!r}, read {b['name']!r}")
+    keys = ["start_signal", "starting_sp", "recovery", "abort", "cycles"]
+    if a["start_signal"] in (1, 2):
+        keys.append("start_time")
+    if a["start_signal"] == 2:
+        keys.append("start_day")
+    if a["recovery"] == 4:
+        keys.append("recovery_time")
+    for k in keys:
         if not close(a[k], b[k]):
-            return False
-    for s, t in zip(a["segments"], b["segments"]):
-        if s["type"] != t["type"] or s["hold_type"] != t["hold_type"] or (not ignore_events and s["events"] != t["events"]):
-            return False
-        if not all(close(s[k], t[k]) for k in ("a", "b", "hold_value")):
-            return False
-    return True
+            out.append(f"{k}: wrote {a[k]:g}, read {b[k]:g}")
+    if len(a["segments"]) != len(b["segments"]):
+        out.append(f"segments: wrote {len(a['segments'])}, read {len(b['segments'])}")
+    for i, (s, t) in enumerate(zip(a["segments"], b["segments"]), 1):
+        where = f"segment {i} ({s['type']})"
+        if s["type"] != t["type"]:
+            out.append(f"{where}: read back as {t['type']}")
+            continue
+        fields = SEG_FIELDS.get(s["type"], ("a", "b"))
+        if s["type"] == "hold" and int(s["a"]) != 1:
+            fields = ("a",)                      # wait for operator: no time
+        for k in fields:
+            if not close(s[k], t[k]):
+                out.append(f"{where} {k}: wrote {s[k]:g}, read {t[k]:g}")
+        if s["type"] in AUTO_HOLD_TYPES:
+            if s["hold_type"] != t["hold_type"]:
+                out.append(f"{where} auto-hold type: wrote {s['hold_type']}, read {t['hold_type']}")
+            elif s["hold_type"] and not close(s["hold_value"], t["hold_value"]):
+                out.append(f"{where} auto-hold value: wrote {s['hold_value']:g}, read {t['hold_value']:g}")
+        if not ignore_events and s["events"] != t["events"]:
+            out.append(f"{where} events: wrote {s['events']:05b}, read {t['events']:05b}")
+    return out
+
+
+def same_profile(a, b, tol=0.05, ignore_events=False):
+    return not profile_diff(a, b, tol, ignore_events)
 
 
 def _refusal(data, prefix=""):
@@ -392,14 +428,19 @@ class ProfileService:
                                      (f" - backup #{backup_id} holds the previous version" if backup_id else "")))
             after = self.read(number)
             events_readable = after.get("events_known", True)
-            verified = same_profile(p, normalise(after), ignore_events=not events_readable)
+            diff = profile_diff(p, normalise(after), ignore_events=not events_readable)
+            verified = not diff
+            if diff:
+                log.warning("profile %s read-back differs: %s", number, "; ".join(diff))
+                warnings.append("read back differently: " + "; ".join(diff[:6]) + (" …" if len(diff) > 6 else ""))
             if not events_readable:
                 warnings.append("this controller does not report segment events, so events were written but not checked")
                 for s_new, s_read in zip(p["segments"], after["segments"]):
                     s_read["events"] = s_new["events"]      # show what was written
             self.svc.db.log_event(actor, "profile_saved", {"profile": number, "name": p["name"],
                                   "segments": len(p["segments"]), "verified": verified, "backup": backup_id,
-                                  "reason": reason, "warnings": warnings or None}, ok=verified)
+                                  "reason": reason, "warnings": warnings or None,
+                                  "differences": diff or None}, ok=verified)
             self.known[number] = after
             return {"profile": after, "verified": verified, "warnings": warnings, "backup": backup_id}
 

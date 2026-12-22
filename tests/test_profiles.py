@@ -225,3 +225,18 @@ def test_start_day_zero_is_sent_as_all_week():
     assert r["verified"] and s.read(5)["start_day"] == 11
     with pytest.raises(Exception, match="start day|day"):
         s.save(6, dict(PROFILE, start_signal=2, start_time=3600, start_day=0), "admin")
+
+
+def test_diff_ignores_unused_fields_and_names_real_differences():
+    from app.profiles import normalise, profile_diff
+    a = normalise(PROFILE)
+    b = normalise(PROFILE)
+    b["start_day"] = 3; b["start_time"] = 99; b["recovery_time"] = 5       # unused for this start / recovery
+    b["segments"][1]["b"] = 150.0                                             # dwell "b" is Null in E-106
+    b["segments"][3]["a"] = 7.0                                               # step "a" is Null
+    b["segments"][4]["b"] = 2.0                                               # end "b" is Null
+    assert profile_diff(a, b) == []
+    b["segments"][0]["b"] = 140.0
+    b["segments"][1]["hold_value"] = 9.0
+    d = profile_diff(a, b)
+    assert d == ["segment 1 (ramp_time) b: wrote 150, read 140", "segment 2 (dwell) auto-hold value: wrote 5, read 9"]

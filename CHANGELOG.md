@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.4.3] - 2026-12-22
+
+### Fixed
+- **"read-back did NOT match" after saving a profile** on a real Protocol 3. The check compared every field the
+  controller sends back, including ones E-106 marks as unused ("Null": a dwell's or end's target, a step's time,
+  the start day/time when the profile starts straight away, the recovery time when not used, auto-hold values when
+  auto-hold is off). The controller may store anything there. Only the fields that are used are compared now.
+- When a read-back really differs, the message now says exactly what, e.g. "segment 3 (ramp_time) b: wrote 150,
+  read 140" (also in the event log as `differences`).
+- **Deleting or inserting a segment now keeps loops pointing at the same segment**: a loop's "go to segment"
+  number is shifted with the segments, so a loop after the change still repeats the right part.
+
 ## [3.4.2] - 2026-12-22
 
 ### Fixed

@@ -291,8 +291,8 @@ function renderSegs() {
     const acts = el("span", { className: "segacts" },
       btn("↑", "Move up", () => move(-1), idx === 0 || isLast),
       btn("↓", "Move down", () => move(1), idx >= segs.length - 2),
-      btn("+", "Insert a segment after this one", () => { segs.splice(isLast ? idx : idx + 1, 0, blank("dwell")); changed(); renderSegs(); }),
-      btn("✕", "Delete segment", () => { segs.splice(idx, 1); changed(); renderSegs(); }, isLast));
+      btn("+", "Insert a segment after this one", () => { insertSeg(isLast ? idx : idx + 1); }),
+      btn("✕", "Delete segment", () => { deleteSeg(idx); }, isLast));
     return el("tr", {}, el("td", { className: "num", textContent: i }), el("td", {}, typeSel),
       el("td", { className: "settings" }, ...settingsFor(s, idx)), el("td", { className: "nowrap" }, ...holdCell),
       el("td", {}, ev), el("td", {}, acts));
@@ -448,7 +448,19 @@ $("run").onclick = async () => {
     msg("Profile started – see the dashboard.", "ok");
   } catch (e) { msg("Could not start: " + e.message, "err"); }
 };
-$("addseg").onclick = () => { const segs = cur.segments; segs.splice(Math.max(0, segs.length - 1), 0, blank("dwell")); changed(); renderSegs(); };
+$("addseg").onclick = () => insertSeg(Math.max(0, cur.segments.length - 1));
+
+// Loops point at a segment number: keep them on the same segment when segments are inserted or deleted.
+function insertSeg(i) {                         // new segment at index i (it becomes number i + 1)
+  cur.segments.forEach((s) => { if (s.type === "loop" && +s.b >= i + 1) s.b = +s.b + 1; });
+  cur.segments.splice(i, 0, blank("dwell"));
+  changed(); renderSegs();
+}
+function deleteSeg(i) {                         // remove segment number i + 1
+  cur.segments.splice(i, 1);
+  cur.segments.forEach((s) => { if (s.type === "loop" && +s.b > i + 1) s.b = +s.b - 1; });
+  changed(); renderSegs();
+}
 $("new").onclick = () => newProfile();
 $("reload").onclick = () => reloadAll();
 let switchingOven = false;
