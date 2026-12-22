@@ -102,7 +102,8 @@ def create_app(cfg=None):
         ovens = svc.ovens.all()
         return {"app_version": __version__, "who": getattr(g, "user", None), "simulator": cfg.simulator,
                 "ovens": [o.spec() for o in ovens], "multi_oven": len(ovens) > 1,
-                "update_available": (svc.updater.available or {}).get("version")}
+                "update_available": (svc.updater.available or {}).get("version"),
+                "event_names": [(cfg.EVENT_NAMES.split("|") + [""] * 5)[i].strip() for i in range(5)]}
 
     @app.url_defaults
     def _static_cache_bust(endpoint, values):

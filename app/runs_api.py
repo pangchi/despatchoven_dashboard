@@ -11,7 +11,10 @@ bp = Blueprint("runs_api", __name__, url_prefix="/api/v1/runs")
 
 CSV_COLUMNS = ["ts", "pv", "sp", "hl_pv", "power", "current_mode", "profile_status", "selected_profile",
                "active_segment", "segment_type", "manual_status", "timer_status", "relay_bits", "alarm_bits",
-               "hl_status", "sensor_break", "state"]
+               "hl_status", "sensor_break", "state", "event_bits"]
+# one column per event / relay (1 = on), easier in a spreadsheet than the bit fields
+CSV_COLUMNS += [f"event_{n}=(event_bits >> {n - 1}) & 1" for n in range(1, 6)]
+CSV_COLUMNS += [f"relay_{n}=(relay_bits >> {n - 1}) & 1" for n in range(1, 6)]
 MAX_LABEL, MAX_NOTES = 100, 2000
 
 

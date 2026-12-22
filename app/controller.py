@@ -314,6 +314,7 @@ class SimulatedController(_Base):
                 self.regs[base + i] = min(65535, int(vals[name]))
 
     def _step(self):
+        profile_events = None                 # events of the running profile segment (sim relays)
         now = time.monotonic()
         dt, self.last = now - self.last, now
         mode = self.regs.get(R.MODE_SELECT.address, 4)
@@ -349,6 +350,9 @@ class SimulatedController(_Base):
                     self._set("profile_remaining", int(r["remaining"] / self.speed))
                     self._timing(t, r["seg_elapsed"] / self.speed, r["seg_remaining"] / self.speed)
                     done = r["done"]
+                    segs = stored["segments"]
+                    i = min(max(int(r["segment"]) - 1, 0), len(segs) - 1)
+                    profile_events = int(segs[i].get("events") or 0) if segs else 0
                 else:                              # demo profile: ramp to 150, then dwell (P3_SIM_SEGMENT_S each)
                     seg = self.segment_s
                     sp = min(150.0, 25 + t * 125 / seg)
@@ -375,7 +379,10 @@ class SimulatedController(_Base):
         self._set("power", int(power))
         self._set("hl_status", 4 if hl_tripped else 0)
         self.regs[R.ALARM_STATUS[1]] = 1 if self.pv > self.alarm1_above else 0
-        self._set("relay_bits", sum(1 << (i - 1) for i, r in R.MANUAL_RELAYS.items() if self.regs.get(r.address)))
+        if profile_events is not None:
+            self._set("relay_bits", profile_events & 0x1F)   # relays 1-5 wired as events 1-5
+        else:
+            self._set("relay_bits", sum(1 << (i - 1) for i, r in R.MANUAL_RELAYS.items() if self.regs.get(r.address)))
 
     def _read_raw(self, address, signed):
         if address in getattr(self, "unsupported", ()):       # like a heat-only controller: exception 02

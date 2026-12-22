@@ -315,3 +315,14 @@ def test_params_api(client):
     cmp = c.post("/api/v1/params/compare?oven=2", headers=H(), json={"document": doc}).get_json()
     assert cmp["differences"] == 1 and cmp["rows"][0]["key"] == "in_range"
     assert c.post("/api/v1/params/restore?oven=2", headers=H(), json={"document": doc, "keys": ["pb1"]}).status_code in (401, 403)
+
+
+def test_event_bits_from_the_running_segment():
+    svc = fake_svc()
+    svc.ovens.build(SPECS[:1], bus=None)
+    o = svc.ovens.get(1)
+    o.profiles.known[3] = {"segments": [{"events": 1}, {"events": 6}, {"events": 0}]}
+    s = {"current_mode": 4, "profile_status": 1, "selected_profile": 3, "active_segment": 2}
+    assert o._event_bits(s) == 6
+    assert o._event_bits(dict(s, current_mode=2)) is None
+    assert o._event_bits(dict(s, active_segment=9)) is None

@@ -147,6 +147,10 @@ function describeEvent(e) {
     profile_held: () => `Profile ${d.profile} held at controller (segment ${d.segment}, PV ${n(d.pv)})`,
     profile_resumed: () => `Profile ${d.profile} resumed at controller (segment ${d.segment})`,
     segment_changed: () => `Profile ${d.profile}: segment ${d.segment} ${d.type} (SP ${n(d.sp)}, PV ${n(d.pv)})`,
+    events_changed: () => `Segment ${d.segment}: ` + [["on", d.on], ["off", d.off]].filter(([, v]) => v && v.length)
+      .map(([k, v]) => v.map(evLabel).join(", ") + " " + k).join(" · "),
+    relays_changed: () => [["on", d.on], ["off", d.off]].filter(([, v]) => v && v.length)
+      .map(([k, v]) => v.map((r) => "relay " + r).join(", ") + " " + k).join(" · "),
     run_started: () => `Run #${d.run} started – ${d.mode === "profile" ? "profile " + d.profile : d.mode}${d.label ? " · " + d.label : ""} (by ${d.by || "?"})`,
     run_ended: () => `Run #${d.run} ended – ${d.reason}`,
     run_edited: () => `Run #${d.run} edited${d.label != null ? ` – label “${d.label}”` : ""}${d.notes_changed ? ", notes" : ""}`,
@@ -205,4 +209,42 @@ function eventRow(e, opts = {}) {
   const src = Object.assign(document.createElement("span"), { className: "src", textContent: e.source });
   div.append(dot, txt, src);
   return div;
+}
+
+
+/* Event n with its name from Settings > Profile events, e.g. "event 1 (Cooling)". */
+function evLabel(n) {
+  const name = ((window.P3_EVENTS || [])[n - 1] || "").trim();
+  return `event ${n}` + (name ? ` (${name})` : "");
+}
+
+/* On/off lanes for profile events and relays under a run chart.
+   rows: [{t, ev, rel}] (bit fields), lanes: [{label, key: "ev"|"rel", bit}]. Uses the same time axis margins
+   as drawChart (L=48, R=40) so the bars line up with the temperature chart above. */
+function drawLanes(cv, rows, t0, t1, lanes) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, laneH = 16, gap = 4, T = 4;
+  const H = T + lanes.length * (laneH + gap) + 2;
+  cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const col = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const L = 48, R = 40, pw = W - L - R, span = Math.max(1, t1 - t0), x = (t) => L + (t - t0) / span * pw;
+  c.font = "11px system-ui, sans-serif"; c.textBaseline = "middle";
+  lanes.forEach((ln, i) => {
+    const y = T + i * (laneH + gap);
+    c.fillStyle = col("--line") || "#ddd"; c.globalAlpha = 0.35; c.fillRect(L, y, pw, laneH); c.globalAlpha = 1;
+    c.fillStyle = ln.key === "ev" ? (col("--sp") || "#e80") : (col("--pv") || "#06c");
+    let start = null;
+    const close = (tEnd) => { if (start !== null) { c.fillRect(x(start), y + 2, Math.max(1.5, x(tEnd) - x(start)), laneH - 4); start = null; } };
+    rows.forEach((r, j) => {
+      const v = r[ln.key];
+      const on = v != null && (v & (1 << ln.bit));
+      if (on && start === null) start = r.t;
+      if (!on) close(r.t);
+      if (j === rows.length - 1) close(r.t);
+    });
+    c.fillStyle = col("--muted") || "#666"; c.textAlign = "right";
+    c.fillText(ln.short, L - 6, y + laneH / 2);
+    c.textAlign = "left"; c.fillStyle = col("--fg") || "#222"; c.globalAlpha = 0.75;
+    c.fillText(ln.label, L + 4, y + laneH / 2); c.globalAlpha = 1;
+  });
 }

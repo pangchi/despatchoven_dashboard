@@ -228,6 +228,7 @@ class Oven:
         s["state"] = state
         s["oven_id"] = self.id
         s["timing"] = profile_progress(s)
+        s["event_bits"] = self._event_bits(s)
         try:
             for action, detail, severity in self.detector.check(s):
                 self._event("controller", action, detail, ok=severity == "info", severity=severity)
@@ -280,6 +281,29 @@ class Oven:
             self.ctl.close()
         except Exception:
             pass
+
+    def _event_bits(self, s):
+        """Events 1-5 the running profile has on in its active segment (from the stored profile;
+        the controller has no register for them). None outside profile mode or if not yet known."""
+        if int(s.get("current_mode") or 0) != 4 or s.get("profile_status") not in (1, 2, 3):
+            self._ev_fetch = None
+            return None
+        n, seg = s.get("selected_profile"), int(s.get("active_segment") or 0)
+        prof = self.profiles.known.get(n)
+        if prof is None:
+            # read it once in the background (the profile map needs it too); never in the poll loop itself
+            if getattr(self, "_ev_fetch", None) != n:
+                self._ev_fetch = n
+                threading.Thread(target=self._fetch_profile, args=(n,), daemon=True).start()
+            return None
+        segs = prof.get("segments") or []
+        return int(segs[seg - 1].get("events") or 0) if 1 <= seg <= len(segs) else None
+
+    def _fetch_profile(self, n):
+        try:
+            self.profiles.plan_source(n)
+        except Exception as e:
+            log.info("%s: profile %s not readable for event logging: %s", self.name, n, e)
 
     def _event(self, *a, **kw):
         try:

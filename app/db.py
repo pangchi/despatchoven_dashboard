@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 COLUMNS = ["ts", "state", "pv", "sp", "hl_pv", "power", "current_mode", "manual_status", "timer_status",
            "profile_status", "selected_profile", "active_segment", "segment_type", "relay_bits",
-           "alarm_bits", "hl_status", "sensor_break", "run_id", "oven_id"]
+           "alarm_bits", "hl_status", "sensor_break", "run_id", "oven_id", "event_bits"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS telemetry (
@@ -57,6 +57,8 @@ CREATE INDEX IF NOT EXISTS events_ts_idx ON events (ts);
 OVENS_SCHEMA = """
 ALTER TABLE telemetry ADD COLUMN IF NOT EXISTS oven_id smallint NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS telemetry_oven_ts_idx ON telemetry (oven_id, ts);
+-- 3.6: profile events 1-5 programmed for the active segment (bit0 = event 1); NULL outside profile mode
+ALTER TABLE telemetry ADD COLUMN IF NOT EXISTS event_bits smallint;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns

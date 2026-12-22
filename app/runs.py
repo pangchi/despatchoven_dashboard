@@ -360,14 +360,15 @@ def run_telemetry(db, run_id, max_points=2000):
         cur.execute("SELECT count(*) AS n, min(ts) AS a, max(ts) AS b FROM telemetry WHERE run_id = %s", (run_id,))
         meta = cur.fetchone()
         if meta["n"] <= max_points:
-            cur.execute("SELECT ts, pv, sp, hl_pv, power, profile_status, active_segment, segment_type, alarm_bits, hl_status "
-                        "FROM telemetry WHERE run_id = %s ORDER BY ts", (run_id,))
+            cur.execute("SELECT ts, pv, sp, hl_pv, power, profile_status, active_segment, segment_type, alarm_bits, hl_status, "
+                        "relay_bits, event_bits FROM telemetry WHERE run_id = %s ORDER BY ts", (run_id,))
         else:
             bucket = max(1, int((meta["b"] - meta["a"]).total_seconds() / max_points))
             cur.execute("""SELECT date_bin(make_interval(secs => %s), ts, timestamptz '2000-01-01') AS ts,
                                   avg(pv)::real AS pv, avg(sp)::real AS sp, avg(hl_pv)::real AS hl_pv, avg(power)::real AS power,
                                   max(profile_status) AS profile_status, max(active_segment) AS active_segment,
-                                  max(segment_type) AS segment_type, max(alarm_bits) AS alarm_bits, max(hl_status) AS hl_status
+                                  max(segment_type) AS segment_type, max(alarm_bits) AS alarm_bits, max(hl_status) AS hl_status,
+                                  bit_or(relay_bits) AS relay_bits, bit_or(event_bits) AS event_bits
                            FROM telemetry WHERE run_id = %s GROUP BY 1 ORDER BY 1""", (bucket, run_id))
         return cur.fetchall()
 
@@ -378,11 +379,14 @@ def iter_run_csv(db, run_id, columns):
     import io
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(columns)
+    # a column is a telemetry column name, or "header=SQL expression" over trusted, fixed columns
+    heads = [c.split("=", 1)[0] for c in columns]
+    exprs = [f"{c.split('=', 1)[1]} AS {c.split('=', 1)[0]}" if "=" in c else c for c in columns]
+    w.writerow(heads)
     yield buf.getvalue()
     with db._conn() as conn, conn.cursor(name=f"run_csv_{run_id}") as cur:
         cur.itersize = 2000
-        cur.execute(f"SELECT {', '.join(columns)} FROM telemetry WHERE run_id = %s ORDER BY ts", (run_id,))
+        cur.execute(f"SELECT {', '.join(exprs)} FROM telemetry WHERE run_id = %s ORDER BY ts", (run_id,))
         for row in cur:
             buf.seek(0); buf.truncate()
             w.writerow([v.isoformat() if hasattr(v, "isoformat") else v for v in row])

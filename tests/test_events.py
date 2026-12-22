@@ -88,3 +88,20 @@ def test_classify():
     assert classify("login_failed", ok=False) == ("access", "warning")
     assert classify("comm_lost", ok=False) == ("system", "warning")
     assert classify("something_new") == ("system", "info")
+
+
+def test_event_and_relay_changes_are_logged():
+    from app.events import ProcessEventDetector
+    d = ProcessEventDetector()
+    base = {"current_mode": 4, "profile_status": 1, "selected_profile": 3, "active_segment": 1, "alarm_bits": 0,
+            "relay_bits": 0, "event_bits": 1, "pv": 50}
+    d.check(base)
+    assert d.check(dict(base)) == []
+    out = d.check(dict(base, active_segment=2, event_bits=0b1100, relay_bits=0b0100))
+    acts = {a: det for a, det, _ in out}
+    assert acts["events_changed"]["on"] == [3, 4] and acts["events_changed"]["off"] == [1]
+    assert acts["relays_changed"] == {"on": [3], "off": [], "relays": [3]}
+    assert "segment_changed" in acts
+    # outside profile mode event bits are None: nothing logged for them
+    assert not [a for a, *_ in d.check(dict(base, current_mode=2, profile_status=0, event_bits=None, relay_bits=0b0100))
+                if a == "events_changed"]

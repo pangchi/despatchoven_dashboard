@@ -415,3 +415,8 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 .evlegend .evhead { margin-bottom: 2px; }
 .evlegend .evno { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 4px;
   background: var(--line); font-size: 11px; font-weight: 700; margin-right: 6px; }
+
+/* ---------- 3.6: events & relays lanes on the run page ---------- */
+#lanesbox { margin-top: 10px; }
+#lanesbox .lanes-h { margin: 6px 0 4px; font-weight: 600; }
+#lanes { width: 100%; display: block; }

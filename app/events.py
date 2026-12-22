@@ -39,10 +39,15 @@ CREATE INDEX IF NOT EXISTS events_cat_ts_idx ON events (category, ts);
 CREATE INDEX IF NOT EXISTS events_sev_ts_idx ON events (severity, ts) WHERE severity <> 'info';
 """
 
+def _bits_on(bits):
+    """1-based numbers of the set bits 0-4 (relay / event 1-5)."""
+    return [n for n in range(1, 6) if int(bits) & (1 << (n - 1))]
+
+
 PROCESS_ACTIONS = {
     "alarm_on", "alarm_off", "high_limit_tripped", "high_limit_reset", "sensor_break", "sensor_ok",
     "hl_sensor_open", "hl_sensor_ok", "mode_changed", "setpoint_changed", "profile_held",
-    "profile_resumed", "segment_changed",
+    "profile_resumed", "segment_changed", "events_changed", "relays_changed",
 }
 
 _CATEGORY = {
@@ -210,6 +215,12 @@ class ProcessEventDetector:
         if first:
             return out
 
+        rel, prel = s.get("relay_bits"), p.get("relay_bits")
+        if rel is not None and prel is not None and int(rel) != int(prel):
+            rel, prel = int(rel), int(prel)
+            out.append(("relays_changed", {"on": _bits_on(rel & ~prel), "off": _bits_on(prel & ~rel),
+                                           "relays": _bits_on(rel)}, "info"))
+
         mode, pmode = int(s.get("current_mode") or 0), int(p.get("current_mode") or 0)
         if mode != pmode and not self._remote_recent("mode"):
             out.append(("mode_changed", {"from": R.CURRENT_MODE.get(pmode, pmode), "to": R.CURRENT_MODE.get(mode, mode)}, "info"))
@@ -224,6 +235,11 @@ class ProcessEventDetector:
                 out.append(("profile_held", {"profile": s.get("selected_profile"), "segment": s.get("active_segment"), "pv": pv}, "info"))
             elif pst == 2 and st in (1, 3) and not self._remote_recent("profile"):
                 out.append(("profile_resumed", {"profile": s.get("selected_profile"), "segment": s.get("active_segment")}, "info"))
+            ev, pev = s.get("event_bits"), p.get("event_bits")
+            if st in (1, 2, 3) and ev is not None and pev is not None and ev != pev:
+                out.append(("events_changed", {"profile": s.get("selected_profile"), "segment": s.get("active_segment"),
+                                               "on": _bits_on(ev & ~pev), "off": _bits_on(pev & ~ev),
+                                               "events": _bits_on(ev)}, "info"))
             seg, pseg = s.get("active_segment"), p.get("active_segment")
             if st in (1, 2, 3) and pst in (1, 2, 3) and seg != pseg and seg:
                 out.append(("segment_changed", {"profile": s.get("selected_profile"), "segment": seg,

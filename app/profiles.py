@@ -356,6 +356,8 @@ class ProfileService:
             row = None
         if row:
             log.info("profile %s for the map: controller said %s - using backup #%s", number, err, row[0])
+            if self.running():
+                self.known[number] = row[2]       # good enough while it runs (it cannot be edited then)
             return {**row[2], "source": f"backup #{row[0]} of {row[1]:%Y-%m-%d %H:%M}", "read_error": err}
         raise P.ProfileError(f"profile {number}: {err} (and no stored backup of it yet)")
 

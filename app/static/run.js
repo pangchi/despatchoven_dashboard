@@ -58,8 +58,16 @@ async function load() {
     tile("Samples", s.samples ?? 0, d.count < (s.samples || 0) ? `chart shows ${d.count} averaged points` : ""));
 
   const rows = d.rows.map((r) => ({ t: Date.parse(r.ts), pv: r.pv, sp: r.sp, hl: r.hl_pv, pw: r.power,
-    seg: run.mode === "profile" ? r.active_segment : null, held: r.profile_status === 2 }));
+    seg: run.mode === "profile" ? r.active_segment : null, held: r.profile_status === 2,
+    ev: r.event_bits, rel: r.relay_bits }));
   const t1 = ended ? +ended : Date.now();
+  // events & relays lanes: events only where the run logged them (3.6+), relays always
+  const evSeen = rows.some((r) => r.ev != null), relSeen = rows.some((r) => r.rel != null);
+  const lanes = [];
+  if (evSeen) for (let n = 1; n <= 5; n++) lanes.push({ key: "ev", bit: n - 1, short: `E${n}`, label: ((window.P3_EVENTS || [])[n - 1] || "").trim() });
+  if (relSeen) for (let n = 1; n <= 5; n++) lanes.push({ key: "rel", bit: n - 1, short: `R${n}`, label: "" });
+  $("lanesbox").hidden = !lanes.length;
+  if (lanes.length) drawLanes($("lanes"), rows, +started, Math.max(t1, rows.length ? rows[rows.length - 1].t : t1), lanes);
   drawChart($("chart"), rows, +started, Math.max(t1, rows.length ? rows[rows.length - 1].t : t1),
     { segments: run.mode === "profile", elapsed: true, height: 320,
       empty: run.ended_at ? "No samples left for this run - telemetry was purged (summary kept)." : "Waiting for samples…" });

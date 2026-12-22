@@ -3,6 +3,21 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.6.0] - 2026-12-22
+
+### Added
+- **Run log records events and relays.**
+  - Telemetry gets `event_bits`: the profile events 1-5 programmed for the active segment (from the profile
+    stored in the controller - read once in the background when a run starts if the app doesn't know it yet;
+    the controller has no register for them). The relay outputs (`relay_bits`) were already logged.
+  - The event log (and so each run's event list) gets **events_changed** ("Segment 4: event 3 (N2 purge),
+    event 4 (N2 maintain) on · event 1 (Cooling) off") and **relays_changed** ("relay 3, relay 4 on").
+  - The run page shows an **Events & relays** chart under the trend: one lane per event (with its name from
+    Settings › Profile events) and per relay, lined up with the temperature chart.
+  - Run CSV export: `event_bits` plus one column per event and relay (`event_1` … `event_5`, `relay_1` …
+    `relay_5`, 1 = on).
+- The simulator switches relays 1-5 with the running segment's events.
+
 ## [3.5.1] - 2026-12-22
 
 ### Changed
