@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.4.4] - 2026-12-22
+
+### Fixed
+- **Profiles showed the first segment twice, and every save added another copy of it to the controller.**
+  E-106 does not say clearly whether segment numbers start at 0 or 1, so the app probed by reading segment 0 and
+  took "it answered" as "numbering starts at 0". A real Protocol 3 starts at 1 but answers a read of segment 0 with
+  segment 1, so the first segment was read twice; saving wrote that phantom copy back as a real segment (the
+  read-back then reported "segments: wrote 5, read 6"). Numbering now starts at 1 (E-106 2.9.5.4) unless segments
+  0 and 1 read back as different segments. The same mistake had also put an extra first segment into the profile
+  map and into profile backups taken by this version.
+- The simulator now answers segment 0 with segment 1 like the real controller; a test reproduces the old fault.
+
+**After updating:** open each profile you saved with 3.x and remove repeated copies of its first segment, then
+save (the read-back now verifies). Profile backups made with 3.x carry the same extra first segment - check them
+before restoring.
+
 ## [3.4.3] - 2026-12-22
 
 ### Fixed

@@ -33,6 +33,8 @@ class SimProfileMemory:
         self.sp_min, self.sp_max = sp_min, sp_max
         self.base = int(os.getenv("P3_SIM_SEG_BASE", "1")) if seg_base is None else seg_base
         self.rs_regs = int(os.getenv("P3_SIM_RS_REGS", "12")) if rs_regs is None else rs_regs  # 11 = no events
+        # A real Protocol 3 (1-based) answers a read of segment 0 with segment 1 instead of refusing it.
+        self.clamp0 = os.getenv("P3_SIM_CLAMP0", "1") == "1"
         self.profiles = {}          # number -> {"header": {...}, "segments": [...]}
         self.creating = None        # number of the profile accepting WS messages
         self.writes = 0             # count of EEPROM-changing commands (for tests)
@@ -143,6 +145,8 @@ class SimProfileMemory:
             if n not in self.profiles:
                 raise _Refuse(0x00)
             p = self.profiles[n]
+            if self.clamp0 and self.base == 1 and pos == 0 and p["segments"]:
+                pos = 1                                  # like the real controller: segment 0 reads as 1
             s = p["segments"][self._pos(p, pos)]
             full = (b"RS" + struct.pack(">HHHffHfH", n, pos, SEG_TYPES.index(s["type"]), s["a"], s["b"],
                                         s["hold_type"], s["hold_value"], s["events"]))

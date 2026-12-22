@@ -97,7 +97,7 @@ Addresses are in `app/registers.py`. Since 2.0.0 every address has been checked 
 
 E-106 is inconsistent in a few places. The app handles each case and flags it in the **first-test checklist** below:
 - The high-limit status register 9007 is described both as bits (0 open, 1 low, 2 high) and as a 0/1 alarm status.
-- Segment numbering (0- or 1-based) is not stated; the app detects it.
+- Segment numbering starts at 1 (E-106 2.9.5.4). A real Protocol 3 answers a read of segment 0 with segment 1 instead of refusing it, so the app only switches to 0-based numbering if segments 0 and 1 read back differently (up to 3.4.3 it wrongly took any answer as 0-based).
 - The read-segment reply length is given as 11 and 12 registers; the app tries 12, then 11.
 - The units of the profile *start delay* and *recovery time* are not stated; the app assumes seconds.
 

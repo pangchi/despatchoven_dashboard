@@ -240,3 +240,19 @@ def test_diff_ignores_unused_fields_and_names_real_differences():
     b["segments"][1]["hold_value"] = 9.0
     d = profile_diff(a, b)
     assert d == ["segment 1 (ramp_time) b: wrote 150, read 140", "segment 2 (dwell) auto-hold value: wrote 5, read 9"]
+
+
+def test_controller_that_answers_segment_zero_with_segment_one():
+    """Real Protocol 3 (seen 3.4.3): reading segment 0 returns segment 1. The old probe took that as
+    0-based numbering, showed the first segment twice and every save wrote the phantom copy back."""
+    s, ctl = make(base=1)
+    ctl.profile_mem.clamp0 = True
+    before = s.read(3)
+    assert [x["type"] for x in before["segments"]] == ["ramp_rate", "dwell", "step", "dwell", "end"]
+    assert s.segment_base(3) == 1
+    p = dict(before); p["segments"] = [x for i, x in enumerate(before["segments"]) if i != 1]   # delete segment 2
+    r = s.save(3, p, "admin")
+    assert r["verified"], r["warnings"]
+    assert len(s.read(3)["segments"]) == 4
+    r = s.save(3, s.read(3), "admin")                 # saving again does not grow the profile
+    assert r["verified"] and len(s.read(3)["segments"]) == 4

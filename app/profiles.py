@@ -269,15 +269,27 @@ class ProfileService:
         return P.parse_segment(data)
 
     def segment_base(self, number):
-        """E-106 does not say whether segment numbers start at 0 or 1: probe once with segment 0."""
+        """Segment numbers start at 1 (E-106 2.9.5.4: "position 3 ... the segment number will be 3").
+        A real Protocol 3 does not refuse segment 0 - it answers with segment 1 - so a successful read of
+        segment 0 proves nothing. Only if segments 0 and 1 read back as different segments is numbering
+        taken to start at 0. (Taking 0 on a 1-based controller showed every profile with its first
+        segment twice, and saving wrote that phantom copy into the controller.)"""
         key = id(self.ctl)
         if key not in self._base:
+            base = 1
             try:
-                self._read_segment_raw(number, 0)
-                self._base[key] = 0
+                s0 = self._read_segment_raw(number, 0)
+                try:
+                    s1 = self._read_segment_raw(number, 1)
+                    strip = lambda s: {k: s[k] for k in ("type", "a", "b", "hold_type", "hold_value", "events")}
+                    if strip(s0) != strip(s1):
+                        base = 0
+                except P.ProfileError:
+                    base = 0                     # 0 readable, 1 not: a 0-based controller, one-segment profile
             except P.ProfileError:
-                self._base[key] = 1
-            log.info("profile segment numbering starts at %d", self._base[key])
+                base = 1
+            self._base[key] = base
+            log.info("profile segment numbering starts at %d", base)
         return self._base[key]
 
     # ---------- reading ----------
