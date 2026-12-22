@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.4.0] - 2026-12-22
+
+### Added
+- **Profile map** on the dashboard while a profile runs: one chart with the measured PV, SP and high-limit PV since
+  the run started, a "now" line, and the planned setpoint (dashed) for the rest of the profile, with segment bands,
+  segment numbers and held periods. The plan comes from the profile stored in the controller, starts at the
+  controller's current position (segment and time in segment, loops followed) and is scaled to end at the
+  controller's estimated finish. The note above the map shows how far the run is behind or ahead of the original
+  plan. Refreshes every 15 s and on every segment change.
+- `profilePlan()` in `chart.js` (shared planner) and a dashed "planned" series and "now" marker in the trend chart.
+
 ## [3.3.0] - 2026-12-21
 
 ### Added

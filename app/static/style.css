@@ -400,3 +400,12 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 #sec_backup .btns .grow { flex: 1; }
 #sec_backup label.btn { cursor: pointer; }
 #importres div + div { margin-top: 4px; }
+
+/* ---------- 3.4: profile map ---------- */
+.progress .pmap canvas { width: 100%; display: block; margin-top: 4px; }
+.progress .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); }
+.progress .legend .lg::before { content: ""; display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.progress .legend .pv::before { border-color: var(--pv); }
+.progress .legend .sp::before { border-color: var(--sp); }
+.progress .legend .plan::before { border-top: 2px dashed var(--sp); }
+.progress .legend .hl::before { border-color: var(--hl); }

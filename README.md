@@ -16,7 +16,7 @@ Protocol 3 (addr 3) ─┘
 ## Features
 
 - **Several ovens on one bus** (typically 2–4, up to 16): an overview of every oven, a full dashboard per oven, and an oven selector on Profiles, Runs and Events. See [Several ovens](#several-ovens-on-one-rs-485-bus).
-- Live dashboard: PV, setpoint, high-limit PV, output power, mode/timer/profile status, **profile and segment progress with estimated finish time**, alarms, relays, trend chart (30 min – 7 days). No CDN – works on an offline LAN.
+- Live dashboard: PV, setpoint, high-limit PV, output power, mode/timer/profile status, **profile and segment progress with estimated finish time and a profile map (measured so far + planned to the end)**, alarms, relays, trend chart (30 min – 7 days). No CDN – works on an offline LAN.
 - Control: mode select, setpoint, manual start/stop, timer start/stop, profile run/hold/release/next/abort, manual relays 1-4, optional high-limit value.
 - **Adaptive logging**: every `LOG_INTERVAL_ACTIVE` s (default 5) while a process runs, every `LOG_INTERVAL_IDLE` s (default 60) when idle, plus an immediate row on any state change (mode, run status, segment, relays, alarms, high-limit trip, sensor break).
 - **Disk auto-purge**: when the filesystem passes `PURGE_THRESHOLD_PCT` (80 %), the oldest days are dropped until usage is at `PURGE_TARGET_PCT` (75 %). Optional `RETENTION_DAYS`.
@@ -435,6 +435,8 @@ The times come from the controller itself (E-106 2.8.4: profile time running 823
 - **Start delay**: the finish includes the delay still to run.
 - **Hold segments** waiting for the oven or an operator, and ramps with holdback, can make the real run longer than the estimate.
 - The registers are 16-bit seconds, so a profile longer than about 18 h saturates and the dashboard says so.
+
+**Profile map** – under the two bars, a chart of the whole profile: measured PV, SP and high-limit PV from the start of the run up to *now* (a vertical line), then the planned setpoint (dashed) for the rest of the profile, with segments shaded and labelled (S1, S2…) and held periods in amber. The plan is worked out from the profile stored in the controller (ramps by time or rate, dwells, steps, loops) starting from where the controller says it is, and is stretched to end exactly at the controller's estimated finish, so the map, the bars and "Finishes" always agree. If the run has fallen behind the original plan (holdback, waits) the note above the map says by how much. It refreshes every 15 s and at each segment change. Hold segments that wait for an operator or a time of day take no time in the plan.
 
 The ovens overview shows the same % and "ends ~hh:mm" on each card. In the API, `GET /status` (and `/ovens`) include `data.timing` with the raw seconds plus `progress`, `segment_progress`, `eta`, `segment_eta`, `held`, `delayed` and `capped`.
 

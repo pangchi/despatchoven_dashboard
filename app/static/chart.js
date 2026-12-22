@@ -1,7 +1,9 @@
 "use strict";
 /* Shared trend chart (no library). rows: [{t, pv, sp, hl, pw, seg?, held?}], t in ms.
    opts.segments: shade alternating profile segments and label them.
-   opts.mini: sparkline for the ovens overview (no axes or labels). */
+   opts.mini: sparkline for the ovens overview (no axes or labels).
+   rows[].plan: planned setpoint (dashed). opts.now: ms of a "now" marker line; opts.clock: clock-time axis
+   labels even for spans over a day. */
 function drawChart(cv, rows, t0, t1, opts = {}) {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = opts.height || 300;
@@ -15,7 +17,7 @@ function drawChart(cv, rows, t0, t1, opts = {}) {
   if (t1 <= t0) t1 = t0 + 1000;
 
   let lo = Infinity, hi = -Infinity;
-  rows.forEach((r) => [r.pv, r.sp, r.hl].forEach((v) => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+  rows.forEach((r) => [r.pv, r.sp, r.hl, r.plan].forEach((v) => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
   if (!isFinite(lo)) { c.fillText(opts.empty || "No data in this range yet", L + (opts.mini ? 4 : 10), T + (opts.mini ? 14 : 20)); return; }
   const pad = Math.max(2, (hi - lo) * 0.08); lo -= pad; hi += pad;
   const x = (t) => L + (t - t0) / (t1 - t0) * pw, y = (v) => T + (1 - (v - lo) / (hi - lo)) * ph;
@@ -74,8 +76,46 @@ function drawChart(cv, rows, t0, t1, opts = {}) {
   line("pw", col("--pw"), 1, yp);
   line("hl", col("--hl"), 1.2, y);
   line("sp", col("--sp"), 1.5, y);
+  c.setLineDash([6, 4]);
+  line("plan", col("--sp"), 1.8, y);
+  c.setLineDash([]);
   line("pv", col("--pv"), 2, y);
+  if (opts.now && opts.now > t0 && opts.now < t1) {       // "now" marker
+    const xn = x(opts.now);
+    c.strokeStyle = col("--fg") || "#333"; c.globalAlpha = 0.55; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(xn, T); c.lineTo(xn, T + ph); c.stroke(); c.globalAlpha = 1;
+    c.fillStyle = col("--muted"); c.textAlign = xn > L + pw - 30 ? "right" : "left";
+    c.fillText("now", xn + (c.textAlign === "left" ? 4 : -4), T + 12);
+  }
 }
+
+/* Planned setpoint of a profile from startSp: breakpoints [{t (s), sp, seg}] and one entry per segment run
+   [{seg, start, dur}] (a looped segment appears once per pass). Holds and holdback are not predictable and
+   count as zero time; loops are followed, joins and end stop the plan. */
+function profilePlan(p, startSp) {
+  const pts = [], runs = [];
+  let t = 0, sp = startSp, i = 0, guard = 0;
+  const loopsLeft = {};
+  while (p && i < p.segments.length && guard++ < 5000) {
+    const s = p.segments[i], n = i + 1, t0 = t;
+    pts.push({ t, sp, seg: n });
+    if (s.type === "ramp_time") { t += +s.a || 0; sp = +s.b; }
+    else if (s.type === "ramp_rate") { t += s.a > 0 ? Math.abs(+s.b - sp) / s.a * 3600 : 0; sp = +s.b; }
+    else if (s.type === "step") { sp = +s.b; pts.push({ t, sp, seg: n }); }
+    else if (s.type === "dwell") { t += +s.a || 0; }
+    else if (s.type === "loop") {
+      runs.push({ seg: n, start: t0, dur: 0 });
+      if (loopsLeft[i] === undefined) loopsLeft[i] = Math.min(+s.a || 0, 200);
+      if (loopsLeft[i] > 0) { loopsLeft[i]--; i = Math.max(0, (+s.b || 1) - 1); continue; }
+      delete loopsLeft[i];
+    } else if (["join", "end", "repeat_end"].includes(s.type)) { runs.push({ seg: n, start: t, dur: 0 }); break; }
+    runs.push({ seg: n, start: t0, dur: t - t0 });
+    i++;
+  }
+  pts.push({ t, sp, seg: null });
+  return { pts, runs, total: t };
+}
+
 
 const fmtDur = (s) => {
   if (s == null) return "–";

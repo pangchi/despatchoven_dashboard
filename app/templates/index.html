@@ -55,6 +55,11 @@
         <div class="meter big"><i id="s-bar"></i></div>
         <div class="pstats"><span>Elapsed <b id="s-el">–</b></span><span>Remaining <b id="s-rem">–</b></span><span>Segment ends <b id="s-eta">–</b></span></div>
       </div>
+      <div class="pmap">
+        <div class="phead"><b>Profile map</b><span class="muted small" id="pmap-note"></span></div>
+        <canvas id="pmap" aria-label="Profile map: measured PV and SP so far, planned setpoint for the rest of the profile"></canvas>
+        <div class="legend small"><span class="lg pv">PV</span><span class="lg sp">SP</span><span class="lg plan">planned SP</span><span class="lg hl">High-limit PV</span><span class="muted">shaded = segments, amber = held</span></div>
+      </div>
       <p class="muted small">Times come from the controller. Ramps with holdback and hold segments that wait for the oven or an operator can make the run longer than estimated.</p>
     </div>
   </section>
