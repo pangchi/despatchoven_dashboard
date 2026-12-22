@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.4.1] - 2026-12-22
+
+### Fixed
+- **Profile map empty when a profile was started.** The map needs the profile's segments; reading them from the
+  controller at the start of a run can fail (the controller is busy, or refuses while running), and the page then
+  gave up for good with an empty chart. Now:
+  - the dashboard reads the selected profile while the oven is still idle in profile mode, so it is ready at the start;
+  - the server remembers every profile it has read or written and uses that copy while the profile runs (a running
+    profile cannot be changed), and if the controller won't answer it uses the newest stored profile backup
+    (`GET /api/v1/profiles/<n>/plan`);
+  - a failed read is retried every 20 s, the note above the map says what is happening ("reading the profile…",
+    "plan from backup #…", or the controller's error), and the measured PV/SP is drawn in the meantime.
+- The map redraws after the window is resized.
+
 ## [3.4.0] - 2026-12-22
 
 ### Added

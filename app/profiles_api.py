@@ -80,6 +80,13 @@ def read(number):
     return jsonify(_oven().profiles.read(_number(number)))
 
 
+@bp.get("/<int:number>/plan")
+@api_auth
+def plan_source(number):
+    """The profile for the dashboard's profile map (a remembered copy or a backup if the controller is busy)."""
+    return jsonify(_oven().profiles.plan_source(_number(number)))
+
+
 @bp.post("/validate")
 @api_auth
 def check():

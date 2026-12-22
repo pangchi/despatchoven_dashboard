@@ -64,6 +64,8 @@ async function refreshStatus() {
 
   renderRun(st.run);
   renderProgress(d);
+  // profile selected but not started yet: read it now, while the controller is idle, so the map has it at the start
+  if (d.current_mode === 4 && !d.timing && d.selected_profile != null && !profInfo[d.selected_profile]) profileInfo(d.selected_profile);
 
   const rel = $("relays"); rel.replaceChildren();
   for (let i = 1; i <= 4; i++) {
@@ -76,14 +78,15 @@ async function refreshStatus() {
 }
 
 // ---------------- profile progress (elapsed / remaining / estimated end) ----------------
-const profInfo = {};              // profile number -> {name, segments} read once per page from the controller
+const profInfo = {};   // profile number -> {name, segments, profile, source} | {loading} | {error, at}
 async function profileInfo(n) {
-  if (profInfo[n] !== undefined) return profInfo[n];
-  profInfo[n] = null;              // one request at a time
+  const cur = profInfo[n];
+  if (cur && (cur.loading || cur.profile || Date.now() - cur.at < 20000)) return cur;   // failures retry every 20 s
+  profInfo[n] = { loading: true };
   try {
-    const p = await api("/profiles/" + n);
-    profInfo[n] = { name: p.name, segments: (p.segments || []).length, profile: p };
-  } catch (e) { profInfo[n] = { name: "", segments: 0 }; }   // view-only or busy: show without the name
+    const p = await api(`/profiles/${n}/plan`);   // remembered copy / backup if the controller is busy
+    profInfo[n] = { name: p.name, segments: (p.segments || []).length, profile: p, source: p.source };
+  } catch (e) { profInfo[n] = { error: e.message, at: Date.now() }; }
   return profInfo[n];
 }
 function clock(iso) {
@@ -98,7 +101,7 @@ function renderProgress(d) {
   if (d.current_mode !== 4 || !tm) { box.hidden = true; return; }
   box.hidden = false;
   const info = profInfo[d.selected_profile];
-  if (info === undefined) profileInfo(d.selected_profile);
+  if (!info || (!info.profile && !info.loading)) profileInfo(d.selected_profile);
   $("p-title").textContent = `Profile #${d.selected_profile}${info && info.name ? " " + info.name : ""}` +
     (tm.progress != null ? ` · ${Math.round(tm.progress)} %` : "");
   const notes = [];
@@ -122,11 +125,13 @@ function renderProgress(d) {
 
 // ---------------- profile map: measured so far + planned setpoint to the end ----------------
 const mapState = { key: null, at: 0, busy: false };
+window.addEventListener("resize", () => { mapState.key = null; });
 async function renderMap(d, info) {
   const tm = d.timing, st = lastStatus || {};
-  if (!info || !info.profile || mapState.busy) return;
+  if (mapState.busy) return;
   const run = st.run && st.run.id ? st.run.id : null;
-  const key = `${d.selected_profile}/${run}/${d.active_segment}/${tm.held}`;
+  const pstate = !info ? "-" : info.profile ? "p" : info.error ? "e" : "l";     // plan loaded / failed / loading
+  const key = `${d.selected_profile}/${run}/${d.active_segment}/${tm.held}/${pstate}`;
   if (key === mapState.key && Date.now() - mapState.at < 15000) return;     // redraw every 15 s or on a change
   mapState.busy = true;
   try {
@@ -137,11 +142,15 @@ async function renderMap(d, info) {
     else res = await api(`/telemetry?from=${new Date(now - sinceStart - 60000).toISOString()}&to=${new Date(now).toISOString()}&max_points=1500`);
     const actual = (res.rows || []).map((r) => ({ t: Date.parse(r.ts), pv: r.pv, sp: r.sp, hl: r.hl_pv,
       seg: r.active_segment ?? null, held: r.profile_status === 2 }));
-    const startSp = actual.length && actual[0].sp != null ? actual[0].sp : d.pv;
-    const plan = profilePlan(info.profile, startSp);
+    if (!actual.length) actual.push({ t: now, pv: d.pv, sp: d.sp, hl: d.hl_pv, seg: d.active_segment });   // run just started
+    const startSp = actual[0].sp != null ? actual[0].sp : d.pv;
+    // without the profile (still reading / unreadable) the plan is just a flat line to the controller's finish
+    const prof = info && info.profile ? info.profile
+      : { segments: [{ type: "dwell", a: Math.max(60, tm.profile_remaining || 60), b: 0 }, { type: "end", a: 0, b: 0 }] };
+    const plan = profilePlan(prof, startSp);
     // where are we in the plan? the pass through the current segment closest to the controller's elapsed time
-    let planNow = tm.profile_elapsed || 0, best = Infinity;
-    for (const r of plan.runs) {
+    let planNow = info && info.profile ? tm.profile_elapsed || 0 : 0, best = Infinity;
+    for (const r of info && info.profile ? plan.runs : []) {
       if (r.seg !== d.active_segment) continue;
       const cand = r.start + Math.min(tm.segment_elapsed || 0, r.dur);
       if (Math.abs(cand - (tm.profile_elapsed || 0)) < best) { best = Math.abs(cand - (tm.profile_elapsed || 0)); planNow = cand; }
@@ -151,13 +160,17 @@ async function renderMap(d, info) {
     const future = [{ t: now, plan: d.sp, seg: d.active_segment, held: tm.held }];
     plan.pts.forEach((p) => { if (p.t > planNow) future.push({ t: now + (p.t - planNow) * k * 1000, plan: p.sp, seg: p.seg }); });
     const rows = actual.concat(future).sort((a, b) => a.t - b.t);
-    const t0 = actual.length ? actual[0].t : now - sinceStart;
+    if (!(info && info.profile)) future.forEach((r) => { r.plan = null; r.seg = null; });   // no made-up curve
+    const t0 = actual.length ? actual[0].t : now - Math.max(sinceStart, 60000);
     const tEnd = future[future.length - 1].t;
     const t1 = Math.max(now + 60000, tEnd) + (Math.max(now + 60000, tEnd) - t0) * 0.02;
     drawChart($("pmap"), rows, t0, t1, { segments: true, noGaps: true, now, height: 230 });
     const behind = (now - t0) / 1000 - (tm.profile_elapsed || 0) - (tm.hold_total || 0);
+    const why = !info || info.loading ? " · reading the profile from the controller…"
+      : info.error ? ` · planned curve not available (${info.error}) – retrying`
+      : info.source && info.source !== "controller" ? ` · plan from ${info.source} (controller busy)` : "";
     $("pmap-note").textContent = `from ${clock(new Date(t0).toISOString())} to ~${clock(new Date(tEnd).toISOString())}` +
-      (Math.abs(behind) > 120 ? ` · ${fmtDur(Math.abs(behind))} ${behind > 0 ? "behind" : "ahead of"} plan (holdback / waits)` : "");
+      (info && info.profile && Math.abs(behind) > 120 ? ` · ${fmtDur(Math.abs(behind))} ${behind > 0 ? "behind" : "ahead of"} plan (holdback / waits)` : "") + why;
     mapState.key = key; mapState.at = Date.now();
   } catch (e) {
     $("pmap-note").textContent = "map unavailable: " + e.message;

@@ -197,6 +197,7 @@ class ProfileService:
         self.lock = threading.Lock()
         self._base = {}                          # id(controller) -> segment numbering base (0 or 1)
         self._rs_qty = {}                        # id(controller) -> RS read quantity that works (12 or 11)
+        self.known = {}                          # number -> last profile read from / written to the controller
 
     # ---------- low level ----------
     @property
@@ -280,7 +281,31 @@ class ProfileService:
         else:
             raise P.ProfileError(f"profile {number} has no end segment")
         prof["events_known"] = events_known
+        self.known[number] = prof
         return prof
+
+    def plan_source(self, number):
+        """The profile for the dashboard's profile map. While it runs the profile cannot change, so a copy
+        read earlier is used without asking the controller again. If the controller won't answer (busy at
+        the start of a run, or refusing while running), fall back to the newest stored backup."""
+        if self.running() and number in self.known:
+            return {**self.known[number], "source": "controller"}
+        try:
+            return {**self.read(number), "source": "controller"}
+        except Exception as e:
+            err = str(e)
+        try:
+            with self.svc.db._conn() as conn, conn.cursor() as cur:
+                cur.execute("SELECT b.id, b.ts, x FROM profile_backups b, jsonb_array_elements(b.profiles) x "
+                            "WHERE b.oven_id = %s AND (x->>'number')::int = %s ORDER BY b.id DESC LIMIT 1",
+                            (self.oven_id, number))
+                row = cur.fetchone()
+        except Exception:
+            row = None
+        if row:
+            log.info("profile %s for the map: controller said %s - using backup #%s", number, err, row[0])
+            return {**row[2], "source": f"backup #{row[0]} of {row[1]:%Y-%m-%d %H:%M}", "read_error": err}
+        raise P.ProfileError(f"profile {number}: {err} (and no stored backup of it yet)")
 
     def read_all(self):
         d = self.directory()
@@ -371,9 +396,11 @@ class ProfileService:
             self.svc.db.log_event(actor, "profile_saved", {"profile": number, "name": p["name"],
                                   "segments": len(p["segments"]), "verified": verified, "backup": backup_id,
                                   "reason": reason, "warnings": warnings or None}, ok=verified)
+            self.known[number] = after
             return {"profile": after, "verified": verified, "warnings": warnings, "backup": backup_id}
 
     def delete(self, number, actor):
+        self.known.pop(number, None)
         self._guard()
         with self.lock, self.ctl.lock:
             old = self.read(number)

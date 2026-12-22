@@ -202,3 +202,17 @@ def test_directory_while_running_when_sr_is_refused():
     assert [p["number"] for p in d["profiles"]] == [0, 3]
     assert d["free_segments"] is None and "running" in d["free_note"]
     assert s.read(3)["name"] == "CURE150"          # reading a profile still works
+
+
+def test_plan_source_remembers_and_falls_back():
+    """Profile map: a copy read earlier is used while running; if the controller refuses and nothing is
+    remembered, the newest stored backup is used (here: no DB -> a clear error)."""
+    s, ctl = make()
+    first = s.plan_source(3)
+    assert first["name"] == "CURE150" and first["source"] == "controller"
+    s.svc.poller.latest = {"current_mode": 4, "profile_status": 1}
+    ctl.profile_mem.profiles.clear()                     # the controller would now answer differently...
+    assert s.plan_source(3)["name"] == "CURE150"          # ...but the remembered copy is used while running
+    s.known.clear()
+    with pytest.raises(P.ProfileError, match="no stored backup"):
+        s.plan_source(3)
