@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.6.1] - 2026-12-22
+
+### Added
+- Run page: a legend under the **Events & relays** lanes with each event's name and what it does (e.g. "E3 N2 purge –
+  high-flow nitrogen purge valve: displaces oxygen before heating"), and what the relay lanes R1–R5 show.
+  The descriptions are shared with the profile editor's legend (one list in `chart.js`).
+
 ## [3.6.0] - 2026-12-22
 
 ### Added

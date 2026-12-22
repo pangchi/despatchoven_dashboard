@@ -420,3 +420,4 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 #lanesbox { margin-top: 10px; }
 #lanesbox .lanes-h { margin: 6px 0 4px; font-weight: 600; }
 #lanes { width: 100%; display: block; }
+#lanelegend { margin-top: 8px; }

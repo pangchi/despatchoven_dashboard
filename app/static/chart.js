@@ -212,6 +212,19 @@ function eventRow(e, opts = {}) {
 }
 
 
+/* What the standard event names usually switch on a Despatch oven (shared by the profile editor and run page). */
+const EVENT_DESC = {
+  "cooling": "cooling fan (or cooling-water solenoid on inert models): faster cool-down, low setpoints",
+  "end of cycle": "signals that the profile has finished (spare relay on some revisions)",
+  "unused": "no output wired to it on a standard LCC/LCD1-16 (Despatch C-244 relay table: relay 2 unused)",
+  "n2 purge": "high-flow nitrogen purge valve: displaces oxygen before heating",
+  "n2 maintain": "low-flow nitrogen valve: keeps an inert atmosphere during ramps and soaks",
+  "end of cycle / door": "end of cycle, or damper / door interlock (custom wiring)",
+};
+function evDesc(n) {
+  return EVENT_DESC[((window.P3_EVENTS || [])[n - 1] || "").trim().toLowerCase()] || "";
+}
+
 /* Event n with its name from Settings > Profile events, e.g. "event 1 (Cooling)". */
 function evLabel(n) {
   const name = ((window.P3_EVENTS || [])[n - 1] || "").trim();

@@ -68,6 +68,7 @@ async function load() {
   if (relSeen) for (let n = 1; n <= 5; n++) lanes.push({ key: "rel", bit: n - 1, short: `R${n}`, label: "" });
   $("lanesbox").hidden = !lanes.length;
   if (lanes.length) drawLanes($("lanes"), rows, +started, Math.max(t1, rows.length ? rows[rows.length - 1].t : t1), lanes);
+  if (lanes.length) drawLaneLegend(evSeen, relSeen);
   drawChart($("chart"), rows, +started, Math.max(t1, rows.length ? rows[rows.length - 1].t : t1),
     { segments: run.mode === "profile", elapsed: true, height: 320,
       empty: run.ended_at ? "No samples left for this run - telemetry was purged (summary kept)." : "Waiting for samples…" });
@@ -100,3 +101,19 @@ $("editform").onsubmit = async (e) => {
 };
 window.addEventListener("resize", () => run && load());
 load();
+
+
+// legend under the events & relays lanes: what each event does (Settings > Profile events + standard descriptions)
+function drawLaneLegend(ev, rel) {
+  const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const items = [];
+  if (ev) for (let n = 1; n <= 5; n++) {
+    const name = ((window.P3_EVENTS || [])[n - 1] || "").trim(), d = evDesc(n);
+    items.push(mk("div", { className: "ev" }, mk("span", { className: "evno", textContent: "E" + n }),
+      mk("b", { textContent: name || `Event ${n}` }), d ? mk("span", { className: "muted", textContent: " – " + d }) : ""));
+  }
+  if (rel) items.push(mk("div", { className: "ev muted" }, mk("span", { className: "evno", textContent: "R" }),
+    "R1–R5 are the controller's relay outputs as they actually switched. A relay follows the event, alarm or " +
+    "end-of-cycle signal it is set to in the controller's Output configuration (see Parameters › Outputs)."));
+  $("lanelegend").replaceChildren(...items);
+}
