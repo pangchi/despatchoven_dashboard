@@ -6,6 +6,7 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 const KIND = document.body.dataset.kind, LEVEL = document.body.dataset.level;
+const IS_PW_SETTINGS = KIND === "password";
 const OVEN = document.body.dataset.oven || "1";           // every call is about this oven
 const withOven = (path) => path + (path.includes("?") ? "&" : "?") + "oven=" + OVEN;
 let dir = null;          // directory from the server
@@ -16,6 +17,30 @@ let isNew = false, vtimer = null;
 const TYPES = { ramp_time: "Ramp (time)", ramp_rate: "Ramp (rate)", step: "Step", dwell: "Dwell", hold: "Hold",
   loop: "Loop", join: "Join profile", end: "End", repeat_end: "Repeat, then end" };
 const END_ACTIONS = ["Control off", "Hold last setpoint", "Control off, keep events"];
+// Event names come from Settings > Profile events (EVENT_NAMES). For the standard names a short
+// description of what the output usually does on a Despatch oven is shown too.
+const EVENT_DESC = {
+  "cooling": "cooling fan (or cooling-water solenoid on inert models): faster cool-down, low setpoints",
+  "end of cycle": "signals that the profile has finished (spare relay on some revisions)",
+  "n2 purge": "high-flow nitrogen purge valve: displaces oxygen before heating",
+  "n2 maintain": "low-flow nitrogen valve: keeps an inert atmosphere during ramps and soaks",
+  "end of cycle / door": "end of cycle, or damper / door interlock (custom wiring)",
+};
+const EVENT_NAMES = [1, 2, 3, 4, 5].map((n) => ((document.body.dataset.events || "").split("|")[n - 1] || "").trim());
+const evName = (n) => EVENT_NAMES[n - 1] || "";
+const evTitle = (n) => `Event ${n}` + (evName(n) ? ` – ${evName(n)}` : "") +
+  (EVENT_DESC[evName(n).toLowerCase()] ? `: ${EVENT_DESC[evName(n).toLowerCase()]}` : "");
+function drawEventLegend() {
+  const box = $("evlegend"); if (!box) return;
+  const items = [1, 2, 3, 4, 5].map((n) => {
+    const d = EVENT_DESC[evName(n).toLowerCase()];
+    return el("div", { className: "ev" }, el("span", { className: "evno", textContent: n }),
+      el("b", { textContent: evName(n) || `Event ${n}` }), d ? el("span", { className: "muted", textContent: " – " + d }) : "");
+  });
+  box.replaceChildren(el("div", { className: "evhead" }, el("b", { textContent: "Events" }),
+    el("span", { className: "muted small", textContent: " – each ticked event is on for that whole segment and switches the relay set to that event (Output configuration). On an End segment it stays on after the profile only with “Control off, keep events” or “Hold last setpoint”." }),
+    IS_PW_SETTINGS ? el("a", { className: "small", href: "/settings#sec_events", textContent: " Rename…" }) : ""), ...items);
+}
 const HOLD_TYPES = ["Off", "Above SP", "Below SP", "Band (±)"];
 
 async function call(path, method = "GET", body) {
@@ -271,6 +296,7 @@ function settingsFor(s, i) {
 }
 
 function renderSegs() {
+  drawEventLegend();
   const segs = cur.segments;
   $("segcount").textContent = `${segs.length} segment${segs.length === 1 ? "" : "s"}`;
   $("segs").replaceChildren(...segs.map((s, idx) => {
@@ -282,9 +308,9 @@ function renderSegs() {
       s.hold_type ? [" ", numInput(s.hold_value, { min: 0.1, cls: "tiny" }, (v) => { s.hold_value = v; changed(); }), " " + units()] : null]
       : [el("span", { className: "muted", textContent: "–" })];
     const ev = el("span", { className: "evs" }, ...[1, 2, 3, 4, 5].map((n) => {
-      const cb = el("input", { type: "checkbox", checked: !!(s.events & (1 << (n - 1))), title: "Event " + n });
+      const cb = el("input", { type: "checkbox", checked: !!(s.events & (1 << (n - 1))), title: evTitle(n) });
       cb.onchange = () => { s.events = cb.checked ? (s.events | (1 << (n - 1))) : (s.events & ~(1 << (n - 1))); changed(); };
-      return el("label", {}, cb, String(n));
+      return el("label", { title: evTitle(n) }, cb, String(n));
     }));
     const btn = (t, title, fn, dis) => { const b = el("button", { type: "button", className: "btn tiny editonly", textContent: t, title }); b.onclick = fn; if (dis) b.disabled = true; return b; };
     const move = (d) => { const j = idx + d; [segs[idx], segs[j]] = [segs[j], segs[idx]]; changed(); renderSegs(); };

@@ -409,3 +409,9 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 .progress .legend .sp::before { border-color: var(--sp); }
 .progress .legend .plan::before { border-top: 2px dashed var(--sp); }
 .progress .legend .hl::before { border-color: var(--hl); }
+
+/* ---------- 3.5: profile event legend ---------- */
+.evlegend { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; display: grid; gap: 3px; }
+.evlegend .evhead { margin-bottom: 2px; }
+.evlegend .evno { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 4px;
+  background: var(--line); font-size: 11px; font-weight: 700; margin-right: 6px; }

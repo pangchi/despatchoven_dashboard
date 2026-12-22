@@ -80,3 +80,19 @@ def test_list_ports_always_offers_simulator():
     ports = S.list_ports("/dev/ttyGONE")
     assert ports[-1]["path"] == "SIMULATOR"
     assert any(p["path"] == "/dev/ttyGONE" for p in ports)
+
+
+def test_event_names_setting(tmp_path):
+    from app import settings as S
+    from app.config import Config
+    env = tmp_path / ".env"
+    env.write_text("SECRET_KEY=" + "x" * 32 + "\n")
+    cfg = Config(env)
+    assert cfg.EVENT_NAMES.startswith("Cooling|")
+    assert S.validate(cfg, {"EVENT_NAMES": "Fan|Spare|N2|N2 low|Door"}) == {"EVENT_NAMES": "Fan|Spare|N2|N2 low|Door"}
+    for bad in ("a|b|c|d|e|f", "fan'x", "<b>"):
+        try:
+            S.validate(cfg, {"EVENT_NAMES": bad})
+        except S.SettingsError:
+            continue
+        raise AssertionError(bad)

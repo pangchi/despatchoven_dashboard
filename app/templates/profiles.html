@@ -5,7 +5,7 @@
 <title>{% if multi_oven %}{{ oven.name }} · {% endif %}Profiles · Protocol 3 Monitor</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-level="{{ who.level if who else '' }}" data-oven="{{ oven.id }}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-level="{{ who.level if who else '' }}" data-oven="{{ oven.id }}" data-events="{{ cfg.EVENT_NAMES }}">
 {% with active='profiles', status='' %}{% include "_header.html" %}{% endwith %}
 <main class="profiles">
   <aside class="card plist">
@@ -63,6 +63,7 @@
         </table>
       </div>
       <div class="row-start"><button type="button" class="btn small editonly" id="addseg">+ Add segment</button></div>
+      <div class="evlegend" id="evlegend"></div>
 
       <ul class="problems" id="problems"></ul>
 

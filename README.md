@@ -143,6 +143,9 @@ Do this once, with the oven empty and cold, before relying on the app:
 
 How it talks to the controller: E-106 section 2.9. Command messages (CP/WP/EP/WS/IS/ES/DP/DS/SR/RP/RS/PN/PS) go to register 8198 with Modbus function 23, which the app sends itself on the same serial port. Read commands are retried on errors; commands that change the controller are never re-sent automatically, because a repeated "add segment" would add the segment twice. Reading a typical profile takes well under a second at 19200 baud.
 
+
+**Events legend** – under the segments the editor lists what events 1–5 switch: by default **1 Cooling** (cooling fan / cooling-water solenoid), **2 End of cycle**, **3 N₂ purge** (high-flow purge valve), **4 N₂ maintain** (low-flow valve during ramps and soaks), **5 End of cycle / door** (damper or door interlock). The event checkboxes show the same as a tooltip. A ticked event is on for the whole segment and closes the relay configured for that event (controller: Output Configuration › Output n usage); on an End segment it stays on after the profile only with "Control off, keep events" or "Hold last setpoint". Wired differently? Change the names in Settings › Profile events (`EVENT_NAMES`, e.g. `Cooling|Spare|N2 purge|N2 maintain|Door unlock`).
+
 ## Quick setup (`setup.sh`)
 
 `setup.sh` creates the virtual environment, installs `requirements.txt` and creates `.env` in one go:
@@ -518,6 +521,7 @@ All credentials live in `.env` (`chmod 600`, excluded by `.gitignore`); `.env.ex
 | `PURGE_CHECK_INTERVAL` | 600 | Seconds between purge checks |
 | `RETENTION_DAYS` | 0 | Also drop days older than this (0 = off) |
 | `CONTROL_ENABLED` | true | `false` = monitor-only, all control endpoints return 403 |
+| `EVENT_NAMES` | Cooling\|End of cycle\|N2 purge\|N2 maintain\|End of cycle / door | Names of profile events 1–5 for the editor legend |
 | `PARAM_WRITE_ENABLED` | false | Lets the Parameters page restore configuration to a controller |
 | `ALLOW_HIGH_LIMIT_WRITE` | false | Enables `POST /control/high-limit` |
 | `SETPOINT_MIN` / `SETPOINT_MAX` | blank | Extra clamp on top of the controller's own SP limits |

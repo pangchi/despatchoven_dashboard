@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.5.0] - 2026-12-22
+
+### Added
+- **Event legend in the profile editor**: under the segments, what events 1-5 do - by default 1 Cooling,
+  2 End of cycle, 3 N₂ purge, 4 N₂ maintain, 5 End of cycle / door, each with a short description - plus how
+  events behave (on for the whole segment; kept after an End segment only with "Control off, keep events" or
+  "Hold last setpoint"). Each event checkbox has the same text as a tooltip.
+- Settings › **Profile events** › *Event names* (`EVENT_NAMES`, "|"-separated) to match how your ovens are
+  wired. Standard names keep their description; other names are shown as typed.
+
 ## [3.4.4] - 2026-12-22
 
 ### Fixed

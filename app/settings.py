@@ -53,6 +53,7 @@ FIELDS = [
     ("ALLOWED_HOSTS", "security", "Extra host names", "str", {"max_len": 255}, "Passwordless access works when the page is opened by IP, localhost or this Pi's own name. Add other names you use (e.g. oven.lan), comma-separated."),
     ("TRUST_PROXY", "security", "Behind a reverse proxy", "bool", {}, "Turn on ONLY if nginx/Caddy/etc. in front of this app sets X-Real-IP / X-Forwarded-For. Otherwise clients could fake their address to dodge the lock."),
     ("CONTROL_ENABLED", "control", "Remote control enabled", "bool", {}, "Off = monitor only; all control commands are refused."),
+    ("EVENT_NAMES", "events", "Event names", "str", {}, "What profile events 1-5 switch on your ovens, separated by | (shown as the legend and tooltips in the profile editor). Blank = plain Event 1-5. Default: Cooling|End of cycle|N2 purge|N2 maintain|End of cycle / door"),
     ("PROFILE_WRITE_ENABLED", "control", "Profile writing", "bool", {}, "Let the Profiles editor create, change and delete profiles in the controller. Off = view and back up only. Writes need a password sign-in."),
     ("PARAM_WRITE_ENABLED", "control", "Parameter restore", "bool", {}, "Let the Parameters page write saved configuration (PID, alarms, input, outputs…) back to a controller. Off = back up and compare only. Restores need a password sign-in and an idle oven; high-limit settings also need ALLOW_HIGH_LIMIT_WRITE in .env."),
     ("SETPOINT_MIN", "control", "Setpoint min", "optfloat", {"min": -200, "max": 2000, "step": 1}, "Extra limit on top of the controller's own SP min. Blank = controller limit only."),
@@ -69,6 +70,7 @@ SECTIONS = [
     ("storage", "Storage & purge"),
     ("security", "Login security"),
     ("control", "Control & safety"),
+    ("events", "Profile events"),
     ("update", "Software update"),
 ]
 FIELD = {f[0]: f for f in FIELDS}
@@ -170,6 +172,12 @@ def validate(cfg, data):
         if v != getattr(cfg, key, None):
             changes[key] = v
     merged = lambda k: changes.get(k, getattr(cfg, k, None))
+    if "EVENT_NAMES" in changes:
+        names = changes["EVENT_NAMES"]
+        if len(names) > 200 or any(c in names for c in "'\"\\\n<>"):
+            raise SettingsError("Event names: up to 200 characters, no quotes, backslashes or < >")
+        if names and len(names.split("|")) > 5:
+            raise SettingsError("Event names: at most 5 names, separated by |")
     if merged("PURGE_TARGET_PCT") >= merged("PURGE_THRESHOLD_PCT"):
         raise SettingsError("'Purge down to' must be below 'Purge when disk above'")
     if merged("LOG_INTERVAL_IDLE") < merged("LOG_INTERVAL_ACTIVE"):
