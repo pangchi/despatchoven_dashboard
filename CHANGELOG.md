@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.5.1] - 2026-12-22
+
+### Changed
+- Default event 2 name is now **Unused** (was "End of cycle"): on a standard LCC/LCD1-16 relay 2 is not connected
+  (Despatch manual C-244, Table 13 "Relay Assignments"). Defaults: `Cooling|Unused|N2 purge|N2 maintain|End of cycle / door`.
+  Only affects installations that have not set their own names in Settings › Profile events.
+
 ## [3.5.0] - 2026-12-22
 
 ### Added

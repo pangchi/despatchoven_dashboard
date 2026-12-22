@@ -103,7 +103,7 @@ class Config:
         self.CONTROL_ENABLED = _bool("CONTROL_ENABLED", True)
         self.PROFILE_WRITE_ENABLED = _bool("PROFILE_WRITE_ENABLED", False)
         # What profile events 1-5 switch on this oven (labels for the profile editor), "|"-separated
-        self.EVENT_NAMES = os.getenv("EVENT_NAMES", "Cooling|End of cycle|N2 purge|N2 maintain|End of cycle / door").strip()   # profile editor may write to the controller
+        self.EVENT_NAMES = os.getenv("EVENT_NAMES", "Cooling|Unused|N2 purge|N2 maintain|End of cycle / door").strip()   # profile editor may write to the controller
         self.ALLOW_HIGH_LIMIT_WRITE = _bool("ALLOW_HIGH_LIMIT_WRITE", False)
         self.PARAM_WRITE_ENABLED = _bool("PARAM_WRITE_ENABLED", False)   # parameter restore may write config
         self.SETPOINT_MIN = _optfloat("SETPOINT_MIN")

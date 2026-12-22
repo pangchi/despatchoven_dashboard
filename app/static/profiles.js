@@ -22,6 +22,7 @@ const END_ACTIONS = ["Control off", "Hold last setpoint", "Control off, keep eve
 const EVENT_DESC = {
   "cooling": "cooling fan (or cooling-water solenoid on inert models): faster cool-down, low setpoints",
   "end of cycle": "signals that the profile has finished (spare relay on some revisions)",
+  "unused": "no output wired to it on a standard LCC/LCD1-16 (Despatch C-244 relay table: relay 2 unused)",
   "n2 purge": "high-flow nitrogen purge valve: displaces oxygen before heating",
   "n2 maintain": "low-flow nitrogen valve: keeps an inert atmosphere during ramps and soaks",
   "end of cycle / door": "end of cycle, or damper / door interlock (custom wiring)",
