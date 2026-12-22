@@ -216,3 +216,12 @@ def test_plan_source_remembers_and_falls_back():
     s.known.clear()
     with pytest.raises(P.ProfileError, match="no stored backup"):
         s.plan_source(3)
+
+
+def test_start_day_zero_is_sent_as_all_week():
+    """Real controller: 0xF004 'start day invalid' for day 0 even with no timed start."""
+    s, ctl = make()
+    r = s.save(5, dict(PROFILE, start_day=0), "admin")
+    assert r["verified"] and s.read(5)["start_day"] == 11
+    with pytest.raises(Exception, match="start day|day"):
+        s.save(6, dict(PROFILE, start_signal=2, start_time=3600, start_day=0), "admin")

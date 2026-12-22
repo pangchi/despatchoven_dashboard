@@ -2,7 +2,7 @@
 
 JSON shape of a profile (used by the API, the editor and backup files):
   {"number": 3, "name": "CURE150",
-   "start_signal": 0, "start_time": 0, "start_day": 0, "starting_sp": 1,
+   "start_signal": 0, "start_time": 0, "start_day": 11, "starting_sp": 1,
    "recovery": 0, "recovery_time": 0, "abort": 0, "cycles": 1,
    "segments": [{"type": "ramp_rate", "a": 120, "b": 150, "hold_type": 0, "hold_value": 0, "events": 1}, ...]}
 Loop targets ("b" of a loop) are 1-based segment positions within the profile in this JSON;
@@ -59,6 +59,10 @@ def normalise(p):
         out[k] = int(p.get(k, {"starting_sp": 1, "cycles": 1}.get(k, 0)))
     for k in ("start_time", "recovery_time"):
         out[k] = float(p.get(k, 0) or 0)
+    # A real Protocol 3 checks the start day even when the profile starts straight away and refuses 0
+    # (0xF004 "start day invalid"). Days are 1-11; when the day is not used, send 11 (all week).
+    if not 1 <= out["start_day"] <= 11 and out["start_signal"] != 2:
+        out["start_day"] = 11
     segs = p.get("segments")
     if not isinstance(segs, list):
         raise ValueError("segments must be a list")

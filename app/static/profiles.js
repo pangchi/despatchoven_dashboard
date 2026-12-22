@@ -176,7 +176,7 @@ function newProfile(base) {
   let n = 0; while (usedNums.has(n) && n < 64) n++;
   if (n >= 64) { alert("All 64 profile numbers are in use."); return; }
   cur = base ? JSON.parse(JSON.stringify(base)) : {
-    name: "NEW", start_signal: 0, start_time: 0, start_day: 0, starting_sp: 1, recovery: 0, recovery_time: 0, abort: 0, cycles: 1,
+    name: "NEW", start_signal: 0, start_time: 0, start_day: 11, starting_sp: 1, recovery: 0, recovery_time: 0, abort: 0, cycles: 1,
     segments: [{ type: "ramp_time", a: 1800, b: 100, hold_type: 0, hold_value: 0, events: 0 },
                { type: "dwell", a: 3600, b: 0, hold_type: 0, hold_value: 0, events: 0 },
                { type: "end", a: 0, b: 0, hold_type: 0, hold_value: 0, events: 0 }] };
@@ -316,7 +316,8 @@ function readHeader() {
   cur.cycles = $("h_inf").checked ? 10000 : (parseInt($("h_cycles").value, 10) || 0);
   cur.start_signal = +$("h_start").value;
   cur.start_time = cur.start_signal === 1 ? parseHms($("h_delay").value) : cur.start_signal === 2 ? fromHhmm($("h_tod").value) : 0;
-  cur.start_day = cur.start_signal === 2 ? +$("h_day").value : 0;
+  // the controller refuses day 0 even without a timed start: keep a valid day (11 = all week)
+  cur.start_day = cur.start_signal === 2 ? +$("h_day").value : (cur.start_day >= 1 && cur.start_day <= 11 ? cur.start_day : 11);
   cur.recovery = +$("h_recovery").value;
   cur.recovery_time = cur.recovery === 4 ? parseHms($("h_rtime").value) : 0;
   cur.abort = +$("h_abort").value;

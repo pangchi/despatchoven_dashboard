@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.4.2] - 2026-12-22
+
+### Fixed
+- **Saving a profile failed with "controller refused: start day invalid"** (0xF004) on a real Protocol 3. For
+  profiles that start straight away or after a delay the app sent start day 0; the controller checks the day
+  whatever the start type and only accepts 1-11. A profile now keeps the day it had, or gets 11 (all week) when
+  the day is not used - also for profiles restored from older backup files. The simulator now refuses day 0 the
+  same way, so this is covered by tests.
+
 ## [3.4.1] - 2026-12-22
 
 ### Fixed

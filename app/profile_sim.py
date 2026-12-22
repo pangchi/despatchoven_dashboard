@@ -53,7 +53,7 @@ class SimProfileMemory:
              "recovery_time": rf32(d, i + 28), "abort": ru16(d, i + 32), "cycles": ru16(d, i + 34)}
         if h["start_signal"] not in (0, 1, 2):
             raise _Refuse(0x02)
-        if h["start_signal"] == 2 and not 1 <= h["start_day"] <= 11:
+        if not 1 <= h["start_day"] <= 11:      # like the real controller: checked whatever the start signal
             raise _Refuse(0x04)
         if h["recovery"] not in (0, 1, 2, 4):
             raise _Refuse(0x06)
@@ -233,7 +233,7 @@ class SimProfileMemory:
     # ---------- demo content ----------
     def seed_demo(self):
         def hdr(name, cycles=1):
-            return {"name": name, "start_signal": 0, "start_time": 0.0, "start_day": 0, "starting_sp": 1,
+            return {"name": name, "start_signal": 0, "start_time": 0.0, "start_day": 11, "starting_sp": 1,
                     "recovery": 0, "recovery_time": 0.0, "abort": 0, "cycles": cycles}
 
         def seg(t, a=0.0, b=0.0, ht=0, hv=0.0, ev=0):
