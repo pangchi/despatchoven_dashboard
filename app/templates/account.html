@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your account · Protocol 3 Monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}">
+{% with active='', status='' %}{% include "_header.html" %}{% endwith %}
+<main class="settings">
+  <section class="card">
+    <h2>Your account</h2>
+    <div class="srow"><label>User name</label><div class="sval"><b>{{ who.username }}</b></div></div>
+    {% if who.label != who.username %}<div class="srow"><label>Name</label><div class="sval">{{ who.label }}</div></div>{% endif %}
+    <div class="srow"><label>Role</label><div class="sval"><b>{{ role_label }}</b>
+      <div class="help">{% if who.role == 'admin' %}Everything, including Settings, users, software updates and parameter restore.
+        {% elif who.role == 'operator' %}Run the ovens (setpoint, mode, start / stop), edit and restore profiles, label runs. Settings need an administrator.
+        {% else %}Look at everything; changes need an operator or administrator.{% endif %}</div></div></div>
+    {% if who.builtin %}<p class="muted small">This is the built-in administrator from <code>.env</code>: it always works, also while the database is down.</p>{% endif %}
+  </section>
+  {% include "_pwform.html" %}
+</main>
+<script src="{{ url_for('static', filename='pwform.js') }}"></script>
+</body>
+</html>

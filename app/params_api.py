@@ -61,7 +61,7 @@ def read_now():
 
 def _can_restore():
     user = getattr(g, "user", None)
-    return bool(user and user.get("kind") == "password")
+    return bool(user and user.get("kind") == "password" and user.get("role") == "admin")
 
 
 @bp.post("/backup")

@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.7.0] - 2026-12-23
+
+### Added
+- **Several dashboard users with roles.** Settings › **Users** (administrators): add accounts with a user name,
+  name, role and first password; change name or role; disable (signs out at once); reset password; remove.
+  - Roles: **Administrator** (everything), **Operator** (run the ovens, edit/restore profiles, label runs, back up
+    parameters - no Settings), **Viewer** (look only).
+  - The `.env` account stays as the built-in administrator: always there, can't be removed or demoted, works with
+    the database down. Other accounts are stored in `users.json` next to `.env` (mode 600, git-ignored).
+  - **Account page** (click your name): your role and **change your own password** - for every user.
+  - Header shows the role tag for operators and viewers; Settings is locked (🔒) for non-administrators and shows
+    "This page needs an administrator"; the profile editor and Parameters page enable writing by role.
+  - Every action is logged as `web:<user name>`; `user_created`, `user_updated`, `user_deleted` events; sign-ins
+    record the role.
+  - A full settings backup (with passwords & API keys) includes the user list and can restore it.
+  - API: `GET/POST /api/v1/settings/users`, `PATCH/DELETE /api/v1/settings/users/<name>`;
+    `POST /api/v1/settings/password` now works for every signed-in user (own password).
+
+### Changed
+- Sign-in looks up the user name among all accounts (unknown names still take the same time to reject); lockouts
+  count per account and per address as before.
+- Profile writes need an operator or administrator; parameter restore, Settings, users and updates need an
+  administrator.
+
 ## [3.6.1] - 2026-12-22
 
 ### Added

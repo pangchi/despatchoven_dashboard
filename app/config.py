@@ -42,6 +42,8 @@ class Config:
         self.SECRET_KEY = os.getenv("SECRET_KEY", "")
         self.WEB_USERNAME = os.getenv("WEB_USERNAME", "admin")
         self.WEB_PASSWORD_HASH = os.getenv("WEB_PASSWORD_HASH", "")
+        # more dashboard accounts (Settings > Users); the .env account above is the built-in administrator
+        self.USERS_FILE = Path(os.getenv("USERS_FILE") or Path(self.ENV_FILE).parent / "users.json")
         self.SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
 
         # --- API keys (comma separated). Optional "name:key" form for audit logs ---

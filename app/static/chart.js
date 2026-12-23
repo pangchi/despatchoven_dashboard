@@ -169,7 +169,11 @@ function describeEvent(e) {
     settings_ovens: () => "Ovens changed" + [["added", d.added], ["removed", d.removed], ["changed", d.changed]]
       .filter(([, v]) => v && v.length).map(([k, v]) => ` · ${k} ${v.join(", ")}`).join(""),
     settings_detect_serial: () => d.found ? `Auto-detect: found ${d.SERIAL_BAUD} baud, parity ${d.SERIAL_PARITY}` : `Auto-detect: no answer (${d.tried} tried)`,
-    login: () => `Signed in from ${d.ip}`,
+    login: () => `Signed in from ${d.ip}${d.role && d.role !== "admin" ? " (" + d.role + ")" : ""}`,
+    user_created: () => `User ${d.user} added (${d.role})`,
+    user_updated: () => `User ${d.user} changed` + [d.role && ` → ${d.role}`, d.enabled === false && " → disabled",
+      d.enabled === true && " → enabled", d.password && " · password reset"].filter(Boolean).join(""),
+    user_deleted: () => `User ${d.user} removed`,
     logout: () => `Signed out from ${d.ip}`,
     login_failed: () => `Failed sign-in as “${d.username}” from ${d.ip}` + (d.attempts_left != null ? ` – ${d.attempts_left} attempt(s) left` : ""),
     login_locked: () => d.scope

@@ -1,10 +1,13 @@
-import hmac
+import secrets
 from urllib.parse import urlparse
 
-from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from .auth import current_user, login_required, password_required, password_user, pw_fingerprint
+from .auth import current_user, find_account, login_required, password_required, password_user, pw_fingerprint
+
+# compared against when the user name does not exist, so the response time does not reveal it
+_DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
 bp = Blueprint("web", __name__)
 
@@ -71,6 +74,13 @@ def events_page():
     return render_template("events.html")
 
 
+@bp.get("/account")
+@password_required(role="viewer")
+def account_page():
+    from .users import ROLE_LABEL
+    return render_template("account.html", role_label=ROLE_LABEL.get(g.user["role"], g.user["role"]))
+
+
 @bp.get("/settings")
 @password_required
 def settings_page():
@@ -87,29 +97,38 @@ def login():
     if request.method == "POST":
         ip = _client_ip()
         user_given = (request.form.get("username") or "").strip()[:64]
-        # count the configured account even if the attacker rotates addresses; unknown names count per IP only
+        acct = find_account(user_given)
+        # count a real account even if the attacker rotates addresses; unknown names count per IP only
         subjects = [("ip", ip)]
-        if hmac.compare_digest(user_given.encode(), cfg.WEB_USERNAME.encode()):
-            subjects.append(("user", cfg.WEB_USERNAME))
+        if acct:
+            subjects.append(("user", acct["username"]))
         locked = svc.lockouts.check(subjects)
         if locked:
             error = f"Too many failed attempts. Sign-in is locked for {fmt_wait(locked[2])}."
-        elif not cfg.WEB_PASSWORD_HASH:
+        elif not cfg.WEB_PASSWORD_HASH and not svc.users.all():
             error = "Web login is not configured (WEB_PASSWORD_HASH)."
         else:
             # always run the (slow) hash check so timing does not reveal whether the username exists
-            pw_ok = check_password_hash(cfg.WEB_PASSWORD_HASH, request.form.get("password", ""))
-            if pw_ok and len(subjects) == 2:
+            pw_ok = check_password_hash(acct["hash"] if acct and acct["hash"] else _DUMMY_HASH,
+                                        request.form.get("password", ""))
+            if pw_ok and acct and acct.get("enabled", True):
                 svc.lockouts.success(subjects)
                 session.clear()
-                session["user"] = cfg.WEB_USERNAME
-                session["pwv"] = pw_fingerprint(cfg)
+                session["user"] = acct["username"]
+                session["pwv"] = pw_fingerprint(pw_hash=acct["hash"])
                 session.permanent = True
+                if not acct.get("builtin"):
+                    svc.users.touch_login(acct["username"])
                 nxt = request.args.get("next", "")
                 if not nxt.startswith("/") or nxt.startswith("//") or urlparse(nxt).netloc:
                     nxt = url_for("web.index")
-                db.log_event(f"web:{cfg.WEB_USERNAME}", "login", {"ip": ip})
+                db.log_event(f"web:{acct['username']}", "login", {"ip": ip, "role": acct["role"]})
                 return redirect(nxt)
+            if pw_ok and acct:                    # right password, disabled account
+                db.log_event("web", "login_failed", {"ip": ip, "username": user_given, "reason": "account disabled"},
+                             ok=False)
+                return render_template("login.html", error="This account is disabled. Ask an administrator.",
+                                       note=None, local=None)
             res = svc.lockouts.failure(subjects)
             db.log_event("web", "login_failed", {"ip": ip, "username": user_given,
                                                  "attempts_left": res["remaining"]}, ok=False)

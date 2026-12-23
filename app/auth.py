@@ -65,7 +65,9 @@ def api_auth(fn):
             if request.method not in ("GET", "HEAD") and request.headers.get("X-Requested-With") != "p3-dashboard":
                 return jsonify(error="missing X-Requested-With header"), 403
             if request.method not in ("GET", "HEAD") and user["level"] == "view":
-                return jsonify(error="view-only access from this network - sign in with the password to control"), 403
+                why = ("your account is view only" if user["kind"] == "password"
+                       else "view-only access from this network - sign in with the password to control")
+                return jsonify(error=why), 403
             g.actor, g.user = user["name"], user
             return fn(*a, **kw)
         return jsonify(error="unauthorized - send X-API-Key header"), 401
@@ -101,33 +103,64 @@ def local_identity():
                                                       {"ip": ip, "level": level, "path": request.path})
         except Exception:
             pass
-    return {"name": f"local:{ip}", "label": f"Local · {ip}", "kind": "local", "level": level, "ip": ip}
+    return {"name": f"local:{ip}", "label": f"Local · {ip}", "kind": "local", "level": level, "ip": ip,
+            "role": "viewer" if level == "view" else "local"}
 
 
-def pw_fingerprint(cfg=None):
-    """Short fingerprint of the current password hash, stored in each session at sign-in.
-    Changing the password changes it, which signs out every other browser."""
+def pw_fingerprint(cfg=None, pw_hash=None):
+    """Short fingerprint of a password hash, stored in each session at sign-in. Changing that
+    user's password changes it, which signs out the user's other browsers.
+    pw_fingerprint(cfg) = the built-in administrator's (.env) password."""
     import hashlib
+    if pw_hash is None:
+        cfg = cfg or current_app.config["P3"]
+        pw_hash = cfg.WEB_PASSWORD_HASH
+    return hashlib.sha256((pw_hash or "").encode()).hexdigest()[:16]
+
+
+def find_account(username, cfg=None, store=None):
+    """The built-in .env administrator or an account from users.json: {username, name, role, hash, enabled, builtin}."""
     cfg = cfg or current_app.config["P3"]
-    return hashlib.sha256((cfg.WEB_PASSWORD_HASH or "").encode()).hexdigest()[:16]
+    if not username:
+        return None
+    if cfg.WEB_USERNAME and hmac.compare_digest(username.encode(), cfg.WEB_USERNAME.encode()):
+        return {"username": cfg.WEB_USERNAME, "name": "", "role": "admin", "hash": cfg.WEB_PASSWORD_HASH,
+                "enabled": True, "builtin": True}
+    store = store or current_app.extensions["p3"].users
+    try:
+        u = store.get(username)
+    except Exception:
+        u = None
+    if u:
+        u["builtin"] = False
+    return u
 
 
 def password_user():
-    """User name of a valid password session, or None (stale sessions are cleared)."""
-    user = session.get("user")
-    if not user:
+    """The account of a valid password session, or None (stale sessions are cleared: password
+    changed, account disabled or removed)."""
+    name = session.get("user")
+    if not name:
         return None
-    if session.get("pwv") != pw_fingerprint():
-        session.clear()               # password changed since this browser signed in
+    acct = find_account(name)
+    if not acct or not acct.get("enabled", True) or session.get("pwv") != pw_fingerprint(pw_hash=acct["hash"]):
+        session.clear()
         return None
-    return user
+    return acct
+
+
+def identity(acct):
+    role = acct["role"]
+    return {"name": f"web:{acct['username']}", "label": acct.get("name") or acct["username"],
+            "username": acct["username"], "kind": "password", "role": role,
+            "level": "view" if role == "viewer" else "control", "builtin": acct.get("builtin", False)}
 
 
 def current_user():
     """Who is making this request: a password session, a passwordless local user, or None."""
-    user = password_user()
-    if user:
-        return {"name": f"web:{user}", "label": user, "kind": "password", "level": "control"}
+    acct = password_user()
+    if acct:
+        return identity(acct)
     return local_identity()
 
 
@@ -143,31 +176,42 @@ def login_required(fn):
     return wrapper
 
 
-def password_required(fn):
-    """Page that always needs a password sign-in (Settings), even on a trusted network."""
-    @functools.wraps(fn)
-    def wrapper(*a, **kw):
-        g.user = current_user()
-        if not g.user or g.user["kind"] != "password":
-            return redirect(url_for("web.login", next=request.path, why="settings" if g.user else None))
-        return fn(*a, **kw)
+def password_required(fn=None, role="admin"):
+    """Page that needs a password sign-in with at least `role` (Settings: admin), even on a trusted network."""
+    from .users import role_at_least
 
-    return wrapper
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            g.user = current_user()
+            if not g.user or g.user["kind"] != "password":
+                return redirect(url_for("web.login", next=request.path, why="settings" if g.user else None))
+            if not role_at_least(g.user["role"], role):
+                from flask import render_template
+                return render_template("denied.html", need=role), 403
+            return fn(*a, **kw)
+        return wrapper
+    return deco(fn) if fn else deco
 
 
-def session_api(fn):
-    """JSON endpoint for a logged-in dashboard user only (API keys are refused).
-    Used for settings: an API key can operate the oven but not reconfigure the system."""
+def session_api(fn=None, role="admin"):
+    """JSON endpoint for a signed-in dashboard user with at least `role` (API keys are refused).
+    Settings, users and updates need an administrator; profile edits need an operator."""
+    from .users import ROLE_LABEL, role_at_least
 
-    @functools.wraps(fn)
-    def wrapper(*a, **kw):
-        user = password_user()
-        if not user:
-            return jsonify(error="this needs a dashboard sign-in with the password (API keys are not accepted here)"), 401
-        if request.method not in ("GET", "HEAD") and request.headers.get("X-Requested-With") != "p3-dashboard":
-            return jsonify(error="missing X-Requested-With header"), 403
-        g.actor = f"web:{user}"
-        g.user = {"name": g.actor, "label": user, "kind": "password", "level": "control"}
-        return fn(*a, **kw)
-
-    return wrapper
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            acct = password_user()
+            if not acct:
+                return jsonify(error="this needs a dashboard sign-in with a password (API keys are not accepted here)"), 401
+            if request.method not in ("GET", "HEAD") and request.headers.get("X-Requested-With") != "p3-dashboard":
+                return jsonify(error="missing X-Requested-With header"), 403
+            if not role_at_least(acct["role"], role):
+                return jsonify(error=f"needs an {ROLE_LABEL[role].lower()} account (you are "
+                                     f"{ROLE_LABEL.get(acct['role'], acct['role']).lower()})"), 403
+            g.user = identity(acct)
+            g.actor = g.user["name"]
+            return fn(*a, **kw)
+        return wrapper
+    return deco(fn) if fn else deco

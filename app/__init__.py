@@ -38,6 +38,8 @@ class Services:
 
     def __init__(self, cfg, db, lockouts):
         self.cfg, self.db, self.lockouts = cfg, db, lockouts
+        from .users import UserStore
+        self.users = UserStore(cfg.USERS_FILE)
         self.bus = Bus(cfg)
         self.ovens = OvenSet(self)
         self.poller = Poller(self)

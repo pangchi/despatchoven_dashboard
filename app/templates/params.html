@@ -5,7 +5,7 @@
 <title>{% if multi_oven %}{{ oven.name }} · {% endif %}Parameters · Protocol 3 Monitor</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-oven="{{ oven.id }}" data-oven-name="{{ oven.name }}">
+<body class="{% if who and who.level == 'view' %}viewonly{% endif %}" data-kind="{{ who.kind if who else '' }}" data-role="{{ who.role if who else '' }}" data-oven="{{ oven.id }}" data-oven-name="{{ oven.name }}">
 {% with active='params', status='' %}{% include "_header.html" %}{% endwith %}
 <main class="params">
   <section class="card">

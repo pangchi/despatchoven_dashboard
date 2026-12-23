@@ -186,10 +186,11 @@ MIN_PASSWORD = 8
 
 
 @bp.post("/password")
-@session_api
+@session_api(role="viewer")
 def change_password():
-    """Check the current password, store the new hash in .env, apply it now and sign out
-    other browsers. Wrong current passwords count toward the sign-in lockout."""
+    """Any signed-in user changes their own password. Checks the current password, stores the new
+    hash (.env for the built-in administrator, users.json for the others), applies it now and signs
+    out that user's other browsers. Wrong current passwords count toward the sign-in lockout."""
     from flask import session
     from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -202,12 +203,15 @@ def change_password():
     current, new, confirm = (data.get(k) for k in ("current", "new", "confirm"))
     if not all(isinstance(v, str) for v in (current, new, confirm)):
         raise S.SettingsError("send current, new and confirm")
+    from .auth import find_account
+    from .users import check_new_password
+    acct = find_account(g.user["username"])
     ip = _client_ip()
-    subjects = [("user", cfg.WEB_USERNAME), ("ip", ip)]
+    subjects = [("user", acct["username"]), ("ip", ip)]
     locked = svc.lockouts.check(subjects)
     if locked:
         return jsonify(error=f"too many failed attempts - locked for {fmt_wait(locked[2])}"), 429
-    if not cfg.WEB_PASSWORD_HASH or not check_password_hash(cfg.WEB_PASSWORD_HASH, current):
+    if not acct["hash"] or not check_password_hash(acct["hash"], current):
         res = svc.lockouts.failure(subjects)
         svc.db.log_event(g.actor, "password_change_failed", {"ip": ip, "reason": "wrong current password",
                                                              "attempts_left": res["remaining"]}, ok=False)
@@ -224,29 +228,28 @@ def change_password():
     problems = []
     if new != confirm:
         problems.append("the two new passwords do not match")
-    if len(new) < MIN_PASSWORD:
-        problems.append(f"use at least {MIN_PASSWORD} characters")
-    if len(new) > 256:
-        problems.append("use at most 256 characters")
     if new == current:
         problems.append("the new password must be different from the current one")
-    if new.strip().lower() == cfg.WEB_USERNAME.lower():
-        problems.append("the password must not be the user name")
-    if new and len(set(new)) <= 2:
-        problems.append("too simple (repeated characters)")
+    problems += check_new_password(new, acct["username"])
     if problems:
         raise S.SettingsError("New password: " + "; ".join(problems) + ".")
 
     new_hash = generate_password_hash(new)
-    with _apply_lock:
+    if acct["builtin"]:
+        with _apply_lock:
+            try:
+                S.write_env(cfg.ENV_FILE, {"WEB_PASSWORD_HASH": new_hash})
+            except PermissionError as e:
+                return jsonify(error=f"{e} - fix ownership: sudo chown <service user> {cfg.ENV_FILE}"), 500
+            cfg.WEB_PASSWORD_HASH = new_hash
+            os.environ["WEB_PASSWORD_HASH"] = new_hash     # so a later settings reload keeps the new hash
+    else:
         try:
-            S.write_env(cfg.ENV_FILE, {"WEB_PASSWORD_HASH": new_hash})
+            svc.users.update(acct["username"], hash=new_hash)
         except PermissionError as e:
-            return jsonify(error=f"{e} - fix ownership: sudo chown <service user> {cfg.ENV_FILE}"), 500
-        cfg.WEB_PASSWORD_HASH = new_hash
-        os.environ["WEB_PASSWORD_HASH"] = new_hash     # so a later settings reload keeps the new hash
+            return jsonify(error=f"{e} - fix ownership of {cfg.USERS_FILE}"), 500
     svc.lockouts.success(subjects)
-    session["pwv"] = pw_fingerprint(cfg)               # this browser stays signed in, all others are out
+    session["pwv"] = pw_fingerprint(pw_hash=new_hash)  # this browser stays signed in, the user's others are out
     svc.db.log_event(g.actor, "password_changed", {"ip": ip, "other_sessions": "signed out"})
     log.warning("%s changed the dashboard password from %s", g.actor, ip)
     return jsonify(ok=True, message="Password changed. Other browsers have been signed out.")
@@ -486,7 +489,8 @@ def export_settings():
            "ovens": [o.spec() for o in svc.ovens.all()]}
     if secrets:
         doc["secrets"] = {"WEB_USERNAME": cfg.WEB_USERNAME, "WEB_PASSWORD_HASH": cfg.WEB_PASSWORD_HASH,
-                          "API_KEYS": ",".join(f"{n}:{k}" for n, k in cfg.API_KEYS.items())}
+                          "API_KEYS": ",".join(f"{n}:{k}" for n, k in cfg.API_KEYS.items()),
+                          "users": svc.users.all()}
     svc.db.log_event(g.actor, "settings_exported", {"secrets": secrets})
     name = f"oven-dashboard-settings_{socket.gethostname()}_{datetime.now():%Y%m%d-%H%M}{'_with-secrets' if secrets else ''}.json"
     return Response(_json_mod.dumps(doc, indent=2, default=str), mimetype="application/json",
@@ -525,18 +529,133 @@ def import_secrets():
         changes["API_KEYS"] = keys
     changes = {k: v for k, v in changes.items() if (getattr(cfg, k) if k != "API_KEYS" else
                                                      ",".join(f"{n}:{x}" for n, x in cfg.API_KEYS.items())) != v}
-    if not changes:
+    users = None
+    if data.get("users") is not None:
+        from .users import UserError, validate_backup_users
+        try:
+            users = validate_backup_users(data["users"], changes.get("WEB_USERNAME", cfg.WEB_USERNAME))
+        except UserError as e:
+            raise S.SettingsError(str(e))
+        cur = [{k: u.get(k) for k in ("username", "name", "role", "hash", "enabled")} for u in svc.users.all()]
+        if cur == [{k: u.get(k) for k in ("username", "name", "role", "hash", "enabled")} for u in users]:
+            users = None
+    if not changes and users is None:
         return jsonify(ok=True, changed=[])
+    if users is not None:
+        if g.user["username"].lower() not in {u["username"].lower() for u in users} and not g.user.get("builtin"):
+            raise S.SettingsError("the file's user list does not include your own account - "
+                                  "sign in as the built-in administrator to restore it")
+        svc.users.replace_all(users)
     with _apply_lock:
         try:
-            S.write_env(cfg.ENV_FILE, changes)
+            if changes:
+                S.write_env(cfg.ENV_FILE, changes)
         except PermissionError as e:
             return jsonify(error=f"{e} - fix ownership: sudo chown <service user> {cfg.ENV_FILE}"), 500
         for k, v in changes.items():
             os.environ[k] = v
         cfg.__dict__.update(Config(cfg.ENV_FILE).__dict__)
-    session["user"] = cfg.WEB_USERNAME
-    session["pwv"] = pw_fingerprint(cfg)
-    svc.db.log_event(g.actor, "settings_secrets_restored", {"changed": sorted(changes)})
-    log.warning("%s restored %s from a settings backup", g.actor, ", ".join(sorted(changes)))
-    return jsonify(ok=True, changed=sorted(changes))
+    if g.user.get("builtin"):                          # this browser stays signed in
+        session["user"] = cfg.WEB_USERNAME
+        session["pwv"] = pw_fingerprint(cfg)
+    else:
+        from .auth import find_account
+        me = find_account(g.user["username"])
+        if me:
+            session["pwv"] = pw_fingerprint(pw_hash=me["hash"])
+    changed = sorted(changes) + (["users"] if users is not None else [])
+    svc.db.log_event(g.actor, "settings_secrets_restored", {"changed": changed})
+    log.warning("%s restored %s from a settings backup", g.actor, ", ".join(changed))
+    return jsonify(ok=True, changed=changed)
+
+
+# ---------------------------------------------------------------- users (administrators only)
+def _users_payload(svc):
+    from .users import ROLES, ROLE_LABEL, public
+    cfg = svc.cfg
+    me = g.user["username"]
+    builtin = public({"username": cfg.WEB_USERNAME, "name": "", "role": "admin", "enabled": True}, builtin=True)
+    return {"users": [builtin] + [public(u) for u in svc.users.all()], "me": me,
+            "roles": [{"id": r, "label": ROLE_LABEL[r]} for r in ROLES], "file": str(cfg.USERS_FILE)}
+
+
+@bp.get("/users")
+@session_api
+def list_users():
+    return jsonify(_users_payload(_svc()))
+
+
+@bp.post("/users")
+@session_api
+def create_user():
+    """Body: {"username", "name", "role", "password"}."""
+    from werkzeug.security import generate_password_hash
+    from .users import UserError, check_new_password
+    svc = _svc()
+    d = _json()
+    pw = d.get("password")
+    if not isinstance(pw, str):
+        raise S.SettingsError("send a password")
+    problems = check_new_password(pw, d.get("username", ""))
+    if problems:
+        raise S.SettingsError("Password: " + "; ".join(problems) + ".")
+    try:
+        u = svc.users.create(d.get("username"), d.get("name"), d.get("role"), generate_password_hash(pw),
+                             svc.cfg.WEB_USERNAME)
+    except UserError as e:
+        raise S.SettingsError(str(e))
+    except PermissionError as e:
+        return jsonify(error=f"{e} - fix ownership of {svc.cfg.USERS_FILE}"), 500
+    svc.db.log_event(g.actor, "user_created", {"user": u["username"], "role": u["role"]})
+    log.warning("%s created user %s (%s)", g.actor, u["username"], u["role"])
+    return jsonify(_users_payload(svc))
+
+
+@bp.patch("/users/<username>")
+@session_api
+def update_user(username):
+    """Body: any of {"name", "role", "enabled", "password"} (password = reset by the administrator)."""
+    from werkzeug.security import generate_password_hash
+    from .users import UserError, check_new_password
+    svc = _svc()
+    if username.lower() == svc.cfg.WEB_USERNAME.lower():
+        raise S.SettingsError("the built-in administrator is managed in .env (change its password with Change password)")
+    d = _json()
+    changes, detail = {}, {"user": username}
+    if "name" in d:
+        changes["name"] = d["name"]
+    if "role" in d:
+        changes["role"] = d["role"]; detail["role"] = d["role"]
+    if "enabled" in d:
+        changes["enabled"] = bool(d["enabled"]); detail["enabled"] = bool(d["enabled"])
+    if d.get("password"):
+        problems = check_new_password(d["password"], username)
+        if problems:
+            raise S.SettingsError("Password: " + "; ".join(problems) + ".")
+        changes["hash"] = generate_password_hash(d["password"]); detail["password"] = "reset"
+    if not changes:
+        raise S.SettingsError("nothing to change")
+    try:
+        svc.users.update(username, **changes)
+    except UserError as e:
+        raise S.SettingsError(str(e))
+    except PermissionError as e:
+        return jsonify(error=f"{e} - fix ownership of {svc.cfg.USERS_FILE}"), 500
+    svc.db.log_event(g.actor, "user_updated", detail)
+    return jsonify(_users_payload(svc))
+
+
+@bp.delete("/users/<username>")
+@session_api
+def delete_user(username):
+    from .users import UserError
+    svc = _svc()
+    if username.lower() == svc.cfg.WEB_USERNAME.lower():
+        raise S.SettingsError("the built-in administrator cannot be removed")
+    try:
+        svc.users.delete(username)
+    except UserError as e:
+        raise S.SettingsError(str(e))
+    svc.db.log_event(g.actor, "user_deleted", {"user": username})
+    log.warning("%s removed user %s", g.actor, username)
+    return jsonify(_users_payload(svc))

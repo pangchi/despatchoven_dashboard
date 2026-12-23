@@ -12,21 +12,23 @@
   <p class="muted intro">Changes are saved to <code id="envfile">.env</code> (previous version kept as <code>.env.bak</code>)
     and applied immediately, with no restart. API keys and the high-limit write switch can only be changed in <code>.env</code>.</p>
 
-  <form class="card pwform" id="pwform" autocomplete="on">
-    <h2>Change password</h2>
-    <p class="muted small">For user <b>{{ cfg.WEB_USERNAME }}</b>. Other browsers signed in with the old password are signed out; this one stays signed in.</p>
-    <input type="text" name="username" value="{{ cfg.WEB_USERNAME }}" autocomplete="username" hidden>
-    <div class="srow"><label for="pw_cur">Current password</label>
-      <div class="sval"><input id="pw_cur" type="password" autocomplete="current-password" required></div></div>
-    <div class="srow"><label for="pw_new">New password</label>
-      <div class="sval"><input id="pw_new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
-        <div class="help" id="pw_hint">At least 8 characters. A short sentence is easy to remember and hard to guess.</div></div></div>
-    <div class="srow"><label for="pw_rep">Repeat new password</label>
-      <div class="sval"><input id="pw_rep" type="password" autocomplete="new-password" required>
-        <div class="help" id="pw_match"></div></div></div>
-    <div class="row-end"><label class="check small"><input type="checkbox" id="pw_show"> Show</label>
-      <button class="btn primary" type="submit" id="pw_btn">Change password</button></div>
-  </form>
+  {% include "_pwform.html" %}
+  <section class="card" id="sec_users">
+    <h2>Users</h2>
+    <p class="muted small"><b>Administrator</b>: everything incl. Settings, users, updates, parameter restore ·
+      <b>Operator</b>: run the ovens, edit profiles, label runs · <b>Viewer</b>: look only.
+      Accounts are kept in <code>users.json</code> next to <code>.env</code>, so sign-in works while the database is down.
+      Removing or disabling an account, or resetting its password, signs it out everywhere.</p>
+    <div class="tablewrap"><table class="oventable" id="usertable"><tbody><tr><td class="muted">Loading…</td></tr></tbody></table></div>
+    <form class="useradd" id="useradd" autocomplete="off">
+      <input id="nu_user" placeholder="user name" maxlength="64" required pattern="[A-Za-z0-9_.@\-]{1,64}" autocomplete="off">
+      <input id="nu_name" placeholder="full name (optional)" maxlength="64">
+      <select id="nu_role"><option value="operator">Operator</option><option value="viewer">Viewer</option><option value="admin">Administrator</option></select>
+      <input id="nu_pw" type="password" placeholder="password (8+ characters)" minlength="8" required autocomplete="new-password">
+      <button class="btn primary" type="submit">Add user</button>
+    </form>
+    <div class="result" id="userres" hidden></div>
+  </section>
   <section class="card" id="sec_backup">
     <h2>Back up &amp; restore these settings</h2>
     <p class="muted small">Download every setting on this page and the oven list as a file, e.g. before changing things or to set up a second Pi.
@@ -55,5 +57,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='settings.js') }}"></script>
+<script src="{{ url_for('static', filename='pwform.js') }}"></script>
+<script src="{{ url_for('static', filename='users.js') }}"></script>
 </body>
 </html>

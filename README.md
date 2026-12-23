@@ -279,15 +279,32 @@ Sign-in and API keys lock after **consecutive failed attempts**:
 
 Note: someone who knows your username can keep the **account** locked by failing on purpose. That's the price of stopping guessing spread over many machines. If that happens, check the Event log for the address and unlock from the Pi.
 
+## Users and roles
+
+Besides the built-in administrator from `.env` (`WEB_USERNAME` / `WEB_PASSWORD_HASH`), an administrator can add accounts in **Settings › Users**:
+
+| Role | Can |
+|---|---|
+| **Administrator** | Everything: Settings, users, software update, parameter restore, plus everything an operator can do |
+| **Operator** | Run the ovens (setpoint, mode, start / stop / hold, relays), edit / delete / restore profiles, label runs and add notes, back up parameters |
+| **Viewer** | Look at everything (dashboard, profiles, parameters, runs, events); no changes |
+
+- **Add** a user with user name, optional full name, role and a first password (same rules as below). Change the name or role, **disable** an account (signed out at once, can't sign in) or **remove** it from the table. **Reset password** sets a new one and signs that user out everywhere.
+- Everyone can change **their own password** on the **Account** page (click your name, top right).
+- The built-in administrator can't be removed, disabled or demoted from the UI – it is the way back in if something goes wrong, and it keeps working while the database is down. The other accounts live in **`users.json`** next to `.env` (mode 600, not in git), so sign-in doesn't need PostgreSQL either.
+- The event log shows who did what: every action is recorded as `web:<user name>`; adding, changing and removing users are *Access* events (`user_created`, `user_updated`, `user_deleted`).
+- A full settings backup (*include passwords & API keys*) also holds the user list; loading it offers to restore it.
+- Passwordless local access (below) and API keys are unchanged: local access is *control* or *view* as configured; API keys can operate the ovens but never change settings, users or profiles.
+
 ## Changing the password
 
-**From the dashboard:** **Settings → Change password** (at the top). Enter the current password and the new one twice, then click **Change password**.
+**From the dashboard:** click your name at the top right (**Account** page) – or **Settings → Change password** for administrators. Enter the current password and the new one twice, then click **Change password**.
 - **New password rules:** at least 8 characters, different from the current one, not the user name, and not a repeated character. The page shows live hints for length and whether the two entries match.
 - **Applies at once:** the new hash is written to `.env` (quoted; the previous file is kept as `.env.bak`) and used immediately, with no restart.
 - **Other browsers are signed out; this one stays signed in.** Each sign-in stores a fingerprint of the current password hash, and a session whose fingerprint no longer matches is dropped. Browsers signed in before v1.8.0 have no fingerprint and must sign in once more after the update.
 - **Lockout applies:** a wrong current password counts toward the sign-in lockout, so a browser left signed in can't be used to guess the password.
 - **Audit:** the change (`password_changed`) and refusals (`password_change_failed`) go into the Event log under *Access*.
-- **Who can change it:** only a password session. Passwordless local users and API keys are refused.
+- **Who can change it:** every signed-in user, for their own account (the built-in administrator's goes to `.env`, the others' to `users.json`). Passwordless local users and API keys are refused. Administrators reset other users' passwords in Settings › Users.
 
 **From the Pi's command line** (e.g. if you forgot the password):
 ```bash
@@ -622,6 +639,11 @@ Settings endpoints (**dashboard login only**, API keys get `401`; writes need `X
 | `POST /settings/ovens/scan` | `{"from":1,"to":16}` | Find controllers (≤ 64 addresses per scan) |
 | `GET /settings/export?secrets=1` | – | Settings + oven list as a JSON file (with `secrets=1`: also DB password, sign-in, API keys) |
 | `POST /settings/import-secrets` | `{"WEB_USERNAME","WEB_PASSWORD_HASH","API_KEYS"}` | Restore sign-in and API keys from such a file |
+| `GET /settings/users` | – | Accounts (without password hashes) and roles |
+| `POST /settings/users` | `{"username","name","role","password"}` | Add an account |
+| `PATCH /settings/users/<name>` | any of `{"name","role","enabled","password"}` | Change / disable / reset password |
+| `DELETE /settings/users/<name>` | – | Remove an account |
+| `POST /settings/password` | `{"current","new","confirm"}` | Change your own password (any signed-in user) |
 | `GET /settings/update` | – | Installed version/commit, available update with changelog, last result |
 | `POST /settings/update/check` | – | Look on GitHub now |
 | `POST /settings/update/install` | `{"confirm_runs":true}` if a run is in progress (else `409`) | Update and restart |
@@ -671,6 +693,7 @@ app/
   profile_sim.py    simulated profile memory (simulator + tests)
   profiles.py       profile read/validate/write/backup service
   params.py         controller parameter catalog (E-106), backup / compare / restore; params_api.py
+  users.py          dashboard accounts and roles (users.json); auth.py checks them
   profiles_api.py   profile endpoints
   runs.py         run tracking (start/end detection, stats, queries)
   runs_api.py     runs endpoints, CSV export

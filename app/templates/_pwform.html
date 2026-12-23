@@ -1,0 +1,16 @@
+  <form class="card pwform" id="pwform" autocomplete="on">
+    <h2>Change password</h2>
+    <p class="muted small">For user <b>{{ who.username }}</b>. Other browsers signed in with the old password are signed out; this one stays signed in.</p>
+    <input type="text" name="username" value="{{ who.username }}" autocomplete="username" hidden>
+    <div class="srow"><label for="pw_cur">Current password</label>
+      <div class="sval"><input id="pw_cur" type="password" autocomplete="current-password" required></div></div>
+    <div class="srow"><label for="pw_new">New password</label>
+      <div class="sval"><input id="pw_new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+        <div class="help" id="pw_hint">At least 8 characters. A short sentence is easy to remember and hard to guess.</div></div></div>
+    <div class="srow"><label for="pw_rep">Repeat new password</label>
+      <div class="sval"><input id="pw_rep" type="password" autocomplete="new-password" required>
+        <div class="help" id="pw_match"></div></div></div>
+    <div class="row-end"><label class="check small"><input type="checkbox" id="pw_show"> Show</label>
+      <button class="btn primary" type="submit" id="pw_btn">Change password</button></div>
+    <div class="result" id="pw_res" hidden></div>
+  </form>

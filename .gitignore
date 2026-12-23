@@ -6,3 +6,5 @@ venv/
 .env.bak
 .update-state.json
 .pytest_cache/
+users.json
+.users.*

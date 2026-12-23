@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const OVEN = document.body.dataset.oven || "1";
 const OVEN_NAME = document.body.dataset.ovenName || "";
-const IS_PW = document.body.dataset.kind === "password";
+const IS_PW = document.body.dataset.kind === "password" && document.body.dataset.role === "admin";   // restore / delete
 let catalog = null, cmp = null;              // cmp = {source: {backup_id}|{document}, rows, ...}
 
 function el(tag, props = {}, ...kids) {
@@ -144,7 +144,7 @@ $("selall").onclick = () => {
 function selected() { return [...document.querySelectorAll("#cmptable input[type=checkbox]:checked")].map((b) => b.dataset.key); }
 function updateRestore() {
   const n = selected().length, why = [];
-  if (!IS_PW) why.push("restoring needs a password sign-in");
+  if (!IS_PW) why.push(document.body.dataset.kind === "password" ? "restoring needs an administrator" : "restoring needs a password sign-in");
   else if (!cmp.write_enabled) why.push("turn on Settings › Control & safety › Parameter restore");
   if (cmp.running) why.push(`${OVEN_NAME || "the oven"} is running a process`);
   $("restorewhy").textContent = why.join(" · ");

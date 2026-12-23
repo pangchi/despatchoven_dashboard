@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not allowed · Protocol 3 Monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% with active='settings', status='' %}{% include "_header.html" %}{% endwith %}
+<main class="settings">
+  <section class="card">
+    <h2>This page needs an {{ 'administrator' if need == 'admin' else need }}</h2>
+    <p>You are signed in as <b>{{ who.username }}</b> ({{ who.role }}). Ask an administrator, or
+      <a href="{{ url_for('web.login', next=request.path) }}">sign in with another account</a>.</p>
+    <p><a href="{{ url_for('web.account_page') }}">Your account / change password</a> · <a href="{{ url_for('web.index') }}">Dashboard</a></p>
+  </section>
+</main>
+</body>
+</html>

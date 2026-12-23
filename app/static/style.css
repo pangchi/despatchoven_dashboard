@@ -421,3 +421,13 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 #lanesbox .lanes-h { margin: 6px 0 4px; font-weight: 600; }
 #lanes { width: 100%; display: block; }
 #lanelegend { margin-top: 8px; }
+
+/* ---------- 3.7: users ---------- */
+.useradd { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.useradd input { flex: 1 1 150px; min-width: 0; }
+#usertable select, #usertable input[type=text] { width: 100%; min-width: 110px; }
+#sec_users .ok { color: var(--ok); } #sec_users .err { color: var(--bad); }
+.acctlink { text-decoration: none; }
+.acctlink:hover { text-decoration: underline; }
+.tag.role-operator { background: var(--accent); color: #fff; }
+.tag.role-viewer { background: var(--line); }
