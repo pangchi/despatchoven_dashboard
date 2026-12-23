@@ -56,7 +56,17 @@ def test_admin_manages_users_and_roles_apply(app):
     assert op.post("/api/v1/control/setpoint", headers=HDR, json={"value": 60}).status_code == 200     # operator controls
     assert op.get("/api/v1/settings").status_code == 403                                                # no settings
     assert op.get("/settings").status_code == 403 and b"administrator" in op.get("/settings").data
-    assert op.get("/api/v1/profiles").get_json()["can_write"] is True
+    assert op.get("/api/v1/profiles").get_json()["can_write"] is False                               # 3.8: engineers edit
+    r = op.delete("/api/v1/profiles/3", headers=HDR)
+    assert r.status_code == 403 and "engineer" in r.get_json()["error"]
+    admin.post("/api/v1/settings/users", headers=HDR, json={"username": "eng", "role": "engineer", "password": "engineer pw 1"})
+    en, _ = login(app, "eng", "engineer pw 1")
+    assert en.get("/api/v1/profiles").get_json()["can_write"] is True
+    p3 = en.get("/api/v1/profiles/3").get_json()
+    r = en.put("/api/v1/profiles/7", headers=HDR, json={"profile": dict(p3, name="BY ENG"), "reason": "create"})
+    assert r.status_code == 200 and r.get_json()["verified"], r.get_json()
+    assert en.get("/api/v1/settings").status_code == 403
+    assert en.post("/api/v1/control/setpoint", headers=HDR, json={"value": 70}).status_code == 200
     assert op.get("/account").status_code == 200
 
     vw, _ = login(app, "view1", "viewer pw 1")
@@ -86,7 +96,7 @@ def test_admin_manages_users_and_roles_apply(app):
     v2, _ = login(app, "view1", "a better one 2")
     assert v2.get("/api/v1/settings").status_code == 200
     d = admin.delete("/api/v1/settings/users/view1", headers=HDR).get_json()
-    assert [u["username"] for u in d["users"]] == ["admin", "maria"]
+    assert [u["username"] for u in d["users"]] == ["admin", "maria", "eng"]
     assert v2.get("/api/v1/status").status_code == 401
 
 

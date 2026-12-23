@@ -8,7 +8,8 @@ live in users.json next to .env (file mode 600), so sign-in never depends on Pos
       "enabled": true, "created": "...", "pw_changed": "...", "last_login": "..."}]
 
 Roles:  admin     everything, incl. Settings, users, software update, parameter restore
-        operator  run the ovens (setpoint, mode, start/stop), edit/restore profiles, label runs
+        engineer  as operator, plus create / edit / delete / restore profiles
+        operator  run the ovens (setpoint, mode, start/stop), label runs
         viewer    look only
 """
 import json
@@ -18,9 +19,9 @@ import tempfile
 import threading
 from datetime import datetime, timezone
 
-ROLES = ("admin", "operator", "viewer")
-ROLE_LABEL = {"admin": "Administrator", "operator": "Operator", "viewer": "Viewer"}
-ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
+ROLES = ("admin", "engineer", "operator", "viewer")
+ROLE_LABEL = {"admin": "Administrator", "engineer": "Engineer", "operator": "Operator", "viewer": "Viewer"}
+ROLE_RANK = {"viewer": 0, "operator": 1, "engineer": 2, "admin": 3}
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
 NAME_MAX = 64
 MAX_USERS = 100
@@ -107,7 +108,7 @@ class UserStore:
         if username.lower() == (builtin_name or "").lower() or self.get(username):
             raise UserError(f"user {username} already exists")
         if role not in ROLES:
-            raise UserError("role must be admin, operator or viewer")
+            raise UserError("role must be admin, engineer, operator or viewer")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self.lock:
             users = self._load()
@@ -124,7 +125,7 @@ class UserStore:
             for u in users:
                 if u["username"].lower() == (username or "").lower():
                     if "role" in changes and changes["role"] not in ROLES:
-                        raise UserError("role must be admin, operator or viewer")
+                        raise UserError("role must be admin, engineer, operator or viewer")
                     if "name" in changes:
                         changes["name"] = _clean_name(changes["name"])
                     if "hash" in changes:

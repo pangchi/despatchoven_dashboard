@@ -16,14 +16,15 @@
   <section class="card" id="sec_users">
     <h2>Users</h2>
     <p class="muted small"><b>Administrator</b>: everything incl. Settings, users, updates, parameter restore ·
-      <b>Operator</b>: run the ovens, edit profiles, label runs · <b>Viewer</b>: look only.
+      <b>Engineer</b>: as operator, plus create / edit / restore profiles ·
+      <b>Operator</b>: run the ovens, select and run profiles, label runs · <b>Viewer</b>: look only.
       Accounts are kept in <code>users.json</code> next to <code>.env</code>, so sign-in works while the database is down.
       Removing or disabling an account, or resetting its password, signs it out everywhere.</p>
     <div class="tablewrap"><table class="oventable" id="usertable"><tbody><tr><td class="muted">Loading…</td></tr></tbody></table></div>
     <form class="useradd" id="useradd" autocomplete="off">
       <input id="nu_user" placeholder="user name" maxlength="64" required pattern="[A-Za-z0-9_.@\-]{1,64}" autocomplete="off">
       <input id="nu_name" placeholder="full name (optional)" maxlength="64">
-      <select id="nu_role"><option value="operator">Operator</option><option value="viewer">Viewer</option><option value="admin">Administrator</option></select>
+      <select id="nu_role"><option value="operator">Operator</option><option value="engineer">Engineer</option><option value="viewer">Viewer</option><option value="admin">Administrator</option></select>
       <input id="nu_pw" type="password" placeholder="password (8+ characters)" minlength="8" required autocomplete="new-password">
       <button class="btn primary" type="submit">Add user</button>
     </form>

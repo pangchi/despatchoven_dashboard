@@ -285,8 +285,9 @@ Besides the built-in administrator from `.env` (`WEB_USERNAME` / `WEB_PASSWORD_H
 
 | Role | Can |
 |---|---|
-| **Administrator** | Everything: Settings, users, software update, parameter restore, plus everything an operator can do |
-| **Operator** | Run the ovens (setpoint, mode, start / stop / hold, relays), edit / delete / restore profiles, label runs and add notes, back up parameters |
+| **Administrator** | Everything: Settings, users, software update, parameter restore, plus everything an engineer can do |
+| **Engineer** | Everything an operator can do, plus create / edit / delete / restore profiles |
+| **Operator** | Run the ovens (setpoint, mode, select and start / stop / hold profiles, relays), label runs and add notes, back up parameters |
 | **Viewer** | Look at everything (dashboard, profiles, parameters, runs, events); no changes |
 
 - **Add** a user with user name, optional full name, role and a first password (same rules as below). Change the name or role, **disable** an account (signed out at once, can't sign in) or **remove** it from the table. **Reset password** sets a new one and signs that user out everywhere.

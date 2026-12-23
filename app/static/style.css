@@ -431,3 +431,4 @@ table.ptable tr.diff td { background: color-mix(in srgb, var(--warn) 9%, transpa
 .acctlink:hover { text-decoration: underline; }
 .tag.role-operator { background: var(--accent); color: #fff; }
 .tag.role-viewer { background: var(--line); }
+.tag.role-engineer { background: var(--pv); color: #fff; }

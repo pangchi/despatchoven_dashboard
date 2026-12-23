@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const KIND = document.body.dataset.kind, LEVEL = document.body.dataset.level, ROLE = document.body.dataset.role;
 const IS_PW_SETTINGS = KIND === "password" && ROLE === "admin";
-const CAN_EDIT = KIND === "password" && (ROLE === "admin" || ROLE === "operator");
+const CAN_EDIT = KIND === "password" && (ROLE === "admin" || ROLE === "engineer");
 const OVEN = document.body.dataset.oven || "1";           // every call is about this oven
 const withOven = (path) => path + (path.includes("?") ? "&" : "?") + "oven=" + OVEN;
 let dir = null;          // directory from the server
@@ -66,7 +66,7 @@ const units = () => (dir && dir.units) || "°";
 function writeBlock() {
   if (!dir) return "Reading from the controller…";
   if (KIND !== "password") return "View only – sign in with the password to edit profiles.";
-  if (!CAN_EDIT) return "View only – your account can look at profiles but not change them (ask an administrator for operator access).";
+  if (!CAN_EDIT) return "View only – editing profiles needs an engineer or administrator account. You can still select and run profiles from the dashboard" + (ROLE === "viewer" ? " if you are an operator." : ".");
   if (!dir.write_enabled) return "Profile writing is turned off." + (IS_PW_SETTINGS ? " Turn it on in Settings → Control & safety → Profile writing." : " An administrator can turn it on in Settings.");
   if (dir.running) return "A profile is running, held or delayed – stop it before changing profiles.";
   return null;

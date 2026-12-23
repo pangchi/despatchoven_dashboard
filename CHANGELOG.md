@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [3.8.0] - 2026-12-23
+
+### Added
+- **Engineer role** between operator and administrator: everything an operator can do, plus create, edit, delete and
+  restore profiles (Profiles page and `/api/v1/profiles` writes).
+
+### Changed
+- **Operators can no longer change profiles** - they still select and run them, set setpoints, start/stop and label
+  runs. Give users who write profiles the Engineer role in Settings › Users.
+
 ## [3.7.0] - 2026-12-23
 
 ### Added

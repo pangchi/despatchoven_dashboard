@@ -68,7 +68,7 @@ def directory():
     lo, hi = o.profiles.limits()
     user = getattr(g, "user", None)
     d.update(write_enabled=svc.cfg.PROFILE_WRITE_ENABLED, running=o.profiles.running(),
-             can_write=bool(user and user.get("kind") == "password" and user.get("role") in ("admin", "operator")),
+             can_write=bool(user and user.get("kind") == "password" and user.get("role") in ("admin", "engineer")),
              sp_min=lo, sp_max=hi, units=(o.ctl.info or {}).get("units_label", ""),
              selected=(o.mon.latest or {}).get("selected_profile"), oven=o.spec())
     return jsonify(d)
@@ -101,7 +101,7 @@ def check():
 
 
 @bp.put("/<int:number>")
-@session_api(role="operator")
+@session_api(role="engineer")
 def save(number):
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("profile"), dict):
@@ -111,7 +111,7 @@ def save(number):
 
 
 @bp.delete("/<int:number>")
-@session_api(role="operator")
+@session_api(role="engineer")
 def delete(number):
     return jsonify(_oven().profiles.delete(_number(number), g.actor))
 
@@ -157,7 +157,7 @@ def backup_file(bid):
 
 
 @bp.post("/restore")
-@session_api(role="operator")
+@session_api(role="engineer")
 def restore():
     """Write profiles from a backup/export file. Body: {"document": {...}, "numbers": [optional subset],
     "target": optional number when restoring a single profile under another number}."""

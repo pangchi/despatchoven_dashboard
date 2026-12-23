@@ -14,7 +14,8 @@
     {% if who.label != who.username %}<div class="srow"><label>Name</label><div class="sval">{{ who.label }}</div></div>{% endif %}
     <div class="srow"><label>Role</label><div class="sval"><b>{{ role_label }}</b>
       <div class="help">{% if who.role == 'admin' %}Everything, including Settings, users, software updates and parameter restore.
-        {% elif who.role == 'operator' %}Run the ovens (setpoint, mode, start / stop), edit and restore profiles, label runs. Settings need an administrator.
+        {% elif who.role == 'engineer' %}Run the ovens and create, edit, delete and restore profiles. Settings need an administrator.
+        {% elif who.role == 'operator' %}Run the ovens (setpoint, mode, start / stop), select and run profiles, label runs. Changing profiles needs an engineer.
         {% else %}Look at everything; changes need an operator or administrator.{% endif %}</div></div></div>
     {% if who.builtin %}<p class="muted small">This is the built-in administrator from <code>.env</code>: it always works, also while the database is down.</p>{% endif %}
   </section>

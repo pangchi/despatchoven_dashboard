@@ -196,7 +196,7 @@ def password_required(fn=None, role="admin"):
 
 def session_api(fn=None, role="admin"):
     """JSON endpoint for a signed-in dashboard user with at least `role` (API keys are refused).
-    Settings, users and updates need an administrator; profile edits need an operator."""
+    Settings, users and updates need an administrator; profile edits need an engineer."""
     from .users import ROLE_LABEL, role_at_least
 
     def deco(fn):
